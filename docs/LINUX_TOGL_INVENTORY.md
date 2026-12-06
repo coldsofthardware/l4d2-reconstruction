@@ -438,4 +438,48 @@ Static inventory only (compilation not started in this milestone):
   - Additional link libs in `engine_inc.vpc`: `jpeglib`, `libz`, `libcurlssl`/`libssl`/`libcrypto` — all replaceable with standard Ubuntu i386 `-dev` packages (`libopenal-dev:i386`, `libjpeg-dev:i386`, `zlib1g-dev:i386`, `libcurl4-openssl-dev:i386`, `libssl-dev:i386`).
   - `libsteam_api.so`: can initially link the local reference `lib/public/linux32/libsteam_api.so` or a Linux port of our Windows offline `steam_api` replacement.
 
+---
+
+## 13. Source-Built 32-bit Linux `engine.so` (`replacements/linux/build_engine_linux.py`)
+
+Built 32-bit Linux `engine.so` from the 2013 L4D2 source tree, coherent with our source-built `libtier0.so`, `libvstdlib.so`, `libtogl.so`, `launcher.so`, `shaderapidx9.so`, `filesystem_stdio.so`, `materialsystem.so`, and `stdshader_dx9.so`.
+
+### Build Command & Prerequisites
+
+```bash
+# WSL2 Ubuntu 24.04 i386 FOSS -dev packages installed for engine.so:
+apt-get install -y libopenal-dev:i386 zlib1g-dev:i386 libjpeg-dev:i386 libbz2-dev:i386 libcurl4-openssl-dev
+
+JOBS=8 python3 /mnt/c/Users/Administrator/repos/l4d2-reconstruction/replacements/linux/build_engine_linux.py
+```
+
+### Source-Built Components (378 TUs Total, Zero Proprietary Source)
+
+1. **`vgui_controls` (`libvgui_controls.a`):** 78/78 Linux TUs compiled from `vgui2/vgui_controls/vgui_controls.vpc` (using existing `vgui2/vgui_controls/generated_proto/htmlmessages.pb.h` + `thirdparty/protobuf-2.3.0/src`).
+2. **`matsys_controls` (`libmatsys_controls.a`):** 24/24 Linux TUs compiled from `vgui2/matsys_controls/matsys_controls.vpc`.
+3. **`videocfg` (`videocfg/videocfg.cpp`):** 1/1 TU compiled from source.
+4. **`engine.so`:** 275/275 Linux-eligible TUs from `engine/engine_inc.vpc` (skipping only Win32-only `public/crtmemdebug.cpp`).
+
+### Focused Fixes Applied
+
+- **`overlay/engine/gl_matsysiface.cpp`:** Fixed GCC 13 pointer-vs-integer-zero comparison `if( s_CrossHairSurfID <= 0 )` -> `if( !s_CrossHairSurfID )`.
+- **`overlay/engine/audio/private/voice_record_openal.cpp`:** Guarded macOS `#include "openal/alc.h"` with `#if defined(OSX)` and used `#include <AL/alc.h>` on Linux.
+- **`replacements/linux/build_engine_linux.py`:** Added `-DUSE_BREAKPAD_HANDLER=1` (for `SteamAPI_UseBreakpadCrashHandler` in `sys_dll2.cpp`) and `-DBINK_VIDEO=1` (for `sys_mainwind.cpp`'s nullable `g_pBIK` pointer; no Bink library linked).
+- **`replacements/togl/glibc_finite_compat.c`:** Added `__logf_finite` and `__powf_finite` forwarders for legacy glibc `<2.31` math references from temporary 2013 static `.a` archives.
+
+### Artifact & `ldd -r` Verification
+
+| Artifact (not committed) | Size | SHA-256 | `DT_NEEDED` (non-system) | Exports | `ldd -r` Unresolved |
+|---|---|---|---|---|---|
+| `/var/tmp/l4d2-linux-engine/engine.so` | 16,269,100 B | `11b9b2bc425781355a65a828ac5eee849d427c638be993abfeddef4f902f7d5a` | `libtier0.so`, `libvstdlib.so`, `libsteam_api.so`, `libSDL2-2.0.so.0`, `libopenal.so.1`, `libjpeg.so.8` | `CreateInterface` (`005ad000 T`) | **0** |
+
+### Temporary Local `.a` Archives Used for `engine.so` (Not Committed)
+
+- **Source-present in `left-4-dead-2` (source replacement pending):** `appframework.a`, `bitmap.a`, `dmxloader.a`, `mathlib.a`, `tier1.a`, `tier2.a`, `tier3.a`, `vtf.a`, `libbz2.a` (all have full source in the tree; rebuilding as `-fPIC` archives will also clear `DT_TEXTREL` and `glibc_finite_compat.c`).
+- **Standard FOSS third-party static libs from local `left-4-dead-2/lib/linux32/` (source/system-package replacement pending):** `libcurlssl.a`, `libssl.a`, `libcrypto.a`, `release/libz.a` (replaceable by Ubuntu i386 system packages `-lcurl -lssl -lcrypto -lz`, matching how `libopenal.so.1` and `libjpeg.so.8` are already dynamically linked).
+- **Already replaced by source in `build_engine_linux.py`:** `vgui_controls`, `matsys_controls`, `videocfg`.
+
+*(Runtime boot testing of the full 9-binary source-built core+graphics+engine stack is deferred to the next milestone.)*
+
+
 

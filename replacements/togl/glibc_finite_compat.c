@@ -2,7 +2,9 @@
 #include <math.h>
 
 double __pow_finite(double x, double y) { return pow(x, y); }
+float  __powf_finite(float x, float y) { return powf(x, y); }
 double __log_finite(double x) { return log(x); }
+float  __logf_finite(float x) { return logf(x); }
 double __exp_finite(double x) { return exp(x); }
 float  __expf_finite(float x) { return expf(x); }
 double __atan2_finite(double y, double x) { return atan2(y, x); }
