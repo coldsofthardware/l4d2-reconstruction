@@ -697,6 +697,39 @@ Compiled and linked all three 32-bit Linux game modules (`JOBS=8`) from the 2013
   - `ClientDLL_Init()` calls `Sys_Error("Client.dll Init() in library client failed.")` -> `Sys_MessageBox` (confirmed via GDB frame `#9`/`#12`), blocking headlessly on the X11 dialog.
   - Cause: `CHLClient::Init(...)` in source-built `client.so` returned `false` (next step: trace which sub-system check inside `CHLClient::Init()` returns `false`).
 
+---
+
+## 20. `CHLClient::Init()` Fix (`valve_avi.so` + `launcher.so` `-DBINK_VIDEO=1`) & Full 20-Binary Boot Into `c1m1_hotel`
+
+### Root Cause (GDB Trace of `CHLClient::Init`)
+
+- Breaking on `CHLClient::Init` and logging every `appSystemFactory(name)` call showed the first 20 interfaces succeeded (`VEngineClient013` through `InputSystemVersion001`), then `factory("VBik001")` returned `NULL`, immediately triggering `Sys_Error("Client.dll Init() in library client failed.")`.
+- Two causes combined:
+  1. Retail 2021 `bin/valve_avi.so` failed `dlopen` with `undefined symbol: CreateDisposableKeyValuesSystem` against our 2013 `libvstdlib.so`.
+  2. `launcher/launcher.cpp:712` guards `{ "valve_avi" DLL_EXT_STRING, BIK_INTERFACE_VERSION }` under `#if defined( BINK_VIDEO )` (enabled on `$LINUXALL` by `vpc_scripts/source_video_base.vpc`), which was missing from `LAUNCHER_FLAGS` in `replacements/togl/build_consumers_linux.sh`.
+
+### Minimal Fix & Rebuilt Artifacts
+
+- Built `valve_avi.so` from our existing 71-line no-op `VAvi001`/`VBik001` stub `overlay/avi/bink.cpp` (zero Bink SDK, zero codecs; added `build_valve_avi()` to `replacements/linux/build_modules_linux.sh` and wired into `replacements/linux/test_stack18_linux.sh`):
+  - `/var/tmp/l4d2-linux-modules/valve_avi.so`: `138,512 B`, `sha256: 4d7ba5d27b3e38773a787eff1920a00a99a42c72d1539f060ae4ab06f92ae4bf`, exports `CreateInterface` (`VAvi001`/`VBik001`), **`0` unresolved symbols** (links temporary `tier1.a`).
+- Added `-DBINK_VIDEO=1` to `LAUNCHER_FLAGS` in `replacements/togl/build_consumers_linux.sh` and rebuilt:
+  - `/var/tmp/l4d2-linux-consumers/launcher.so`: `976,388 B`, `sha256: ca0fd2caa409e71289fb01fc582a7df890f40397fbaaa5bce34602a0b0c0db30`, **`0` unresolved symbols**.
+
+### 20-Binary Boot Evidence (WSL2/Xvfb/Mesa `llvmpipe`, Replacement `libsteam_api.so`)
+
+- **Menu/idle boot (before `en_US.UTF-8` locale):** Passed `CHLClient::Init()`, `serverGameDLL->PostInit()`, `g_ClientDLL->PostInit()`, `EngineVGui()->PostInit()`, wrote `cfg/config.cfg` and `console.log`, then paused at `Host_PostInit()` (`engine/host.cpp:4143`) on the Linux `setlocale("en_US.UTF-8")` warning dialog because WSL2 Ubuntu lacked `en_US.UTF-8`.
+- **`+map c1m1_hotel` with `LC_ALL=en_US.UTF-8` (90s run, zero crashes, zero message boxes):**
+  - `Opened Steam Socket NS_SERVER ( virtual port 27015 )` & `NS_CLIENT ( virtual port 27005 )` via our offline `libsteam_api.so`.
+  - `---- Host_NewGame ----` -> **`Host_NewGame on map c1m1_hotel`** -> `Executing listen server config file`.
+  - `VSCRIPT: Running mapspawn.nut` -> `CSpeechScriptBridge initializing... HSCRIPT loaded successfully` -> **`Initializing Director's script`**.
+  - World entities spawned (`fire13_template`, `fire_ballroom_*`, `inferno02-template`).
+  - Live frame presentation verified via GDB at `t=85s`: `hl2_linux` alive and actively presenting frames through MIT `libtogl.so` (`GLMContext::Present(CGLMTex*)` -> `GLMContext::Blit2(...)` -> Mesa `llvmpipe`).
+- **Non-fatal observations for later milestones:**
+  - `mapspawn.nuc` logged `the index 'GetMapName' does not exist` (2021 retail VScript vs 2013 `server.so` VScript bindings — non-fatal; Director + world spawn continued).
+  - Missing `resource/linux_fonts/*.ttf` / `marlett.ttf` warnings and `DebugLuxels`/`FillRate` debug-shader warnings (non-fatal).
+  - Linux host requires `en_US.UTF-8` locale generated (`locale-gen en_US.UTF-8`) to avoid the `Host_PostInit()` warning dialog.
+
+
 
 
 

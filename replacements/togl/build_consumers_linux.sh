@@ -43,7 +43,7 @@ build_launcher() {
   echo "=== Building launcher.so (TOGL_ABI=$TOGL_ABI) ==="
   local LAUNCHER_FLAGS=(
     "${COMMON_CXXFLAGS[@]}"
-    -DLAUNCHERONLY
+    -DLAUNCHERONLY -DBINK_VIDEO=1
     -I"$SRC_ROOT/launcher"
   )
   local SRCS=(

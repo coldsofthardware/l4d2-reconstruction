@@ -58,7 +58,8 @@ rm -f "$SCRATCH/bin/libtier0.so" "$SCRATCH/bin/libvstdlib.so" "$SCRATCH/bin/libt
       "$SCRATCH/bin/stdshader_dx9.so" "$SCRATCH/bin/engine.so" \
       "$SCRATCH/bin/inputsystem.so" "$SCRATCH/bin/studiorender.so" \
       "$SCRATCH/bin/vgui2.so" "$SCRATCH/bin/vguimatsurface.so" \
-      "$SCRATCH/bin/soundemittersystem.so" "$SCRATCH/bin/gameui.so"
+      "$SCRATCH/bin/soundemittersystem.so" "$SCRATCH/bin/gameui.so" \
+      "$SCRATCH/bin/valve_avi.so"
 
 cp "$CORE_DIR/libtier0.so"          "$SCRATCH/bin/libtier0.so"
 cp "$CORE_DIR/libvstdlib.so"        "$SCRATCH/bin/libvstdlib.so"
@@ -68,6 +69,7 @@ cp "$CONS_DIR/shaderapidx9.so"      "$SCRATCH/bin/shaderapidx9.so"
 cp "$MOD_DIR/filesystem_stdio.so"   "$SCRATCH/bin/filesystem_stdio.so"
 cp "$MOD_DIR/materialsystem.so"     "$SCRATCH/bin/materialsystem.so"
 cp "$MOD_DIR/stdshader_dx9.so"      "$SCRATCH/bin/stdshader_dx9.so"
+cp "$MOD_DIR/valve_avi.so"          "$SCRATCH/bin/valve_avi.so"
 cp "$ENG_DIR/engine.so"             "$SCRATCH/bin/engine.so"
 cp "$SUP6_DIR/inputsystem.so"       "$SCRATCH/bin/inputsystem.so"
 cp "$SUP6_DIR/studiorender.so"      "$SCRATCH/bin/studiorender.so"

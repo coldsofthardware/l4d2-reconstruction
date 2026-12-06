@@ -334,10 +334,26 @@ build_stdshader_dx9() {
   sha256sum "$OUT_DIR/stdshader_dx9.so"
 }
 
+build_valve_avi() {
+  echo "=== Building valve_avi.so (no-op VAvi001/VBik001 stub from overlay/avi/bink.cpp) ==="
+  g++ -m32 -O2 -fPIC -mstackrealign -shared -std=gnu++98 -fpermissive -fno-exceptions \
+    -Wno-write-strings -Wno-deprecated -Wno-unknown-pragmas \
+    -DLINUX=1 -D_LINUX=1 -DPOSIX=1 -D_POSIX=1 -DGNUC=1 -DNO_MALLOC_OVERRIDE=1 \
+    -I"$SRC_ROOT/common" -I"$SRC_ROOT/public" -I"$SRC_ROOT/public/tier0" -I"$SRC_ROOT/public/tier1" \
+    "$REPO_ROOT/overlay/avi/bink.cpp" \
+    -Wl,--start-group "$LIB_DIR/tier1.a" -Wl,--end-group \
+    -L"$CORE_DIR" -Wl,-rpath,'$ORIGIN' -Wl,-soname,valve_avi.so \
+    -ltier0 -lvstdlib -lm -ldl -lpthread \
+    -o "$OUT_DIR/valve_avi.so"
+  echo "Built: $OUT_DIR/valve_avi.so"
+  sha256sum "$OUT_DIR/valve_avi.so"
+}
+
 case "$TARGET" in
   filesystem_stdio) build_filesystem_stdio ;;
   materialsystem) build_materialsystem ;;
   stdshader_dx9) build_stdshader_dx9 ;;
-  all) build_filesystem_stdio; build_materialsystem; build_stdshader_dx9 ;;
+  valve_avi) build_valve_avi ;;
+  all) build_filesystem_stdio; build_materialsystem; build_stdshader_dx9; build_valve_avi ;;
   *) echo "Unknown TARGET=$TARGET"; exit 1 ;;
 esac
