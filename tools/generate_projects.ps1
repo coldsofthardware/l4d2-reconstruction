@@ -43,7 +43,7 @@ try {
     }
     if ($ProjectName.Count -eq 0 -and $GroupName -eq 'game') {
         $vpcArgs += @(
-            '+vaudio_speex', '+valve_avi',
+            '+vaudio_speex', '+valve_avi', '+matchmakingbase_ds', '+matchmaking_ds',
             '-blobulator', '-chromehtml', '-engine_xlsp',
             '-simdtest', '-stdshader_dx6', '-stdshader_dx7', '-stdshader_dx8',
             '-togl'
