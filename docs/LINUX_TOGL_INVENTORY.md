@@ -931,6 +931,34 @@ Extracting the retail 2021 `server.so` global registration block after `Script_G
   - **`+map c2m1_highway`:** `VSCRIPT: Running mapspawn.nut` -> `Initializing Director's script` -> `VSCRIPT: Running anv_mapfixes.nut` -> `Map: c2m1_highway` -> `Anniversary Map Fixes` — **0 VScript errors**.
 - **Remaining VScript gaps:** `QueueSpeak` and `RushVictim` (deferred until their exact 2013 criteria/mob-alert call paths are verified), plus any post-2013 `CBaseEntity`/`CTerrorPlayer` method additions if triggered by later maps or Workshop mutations.
 
+---
+
+## 26. Interactive Gameplay, X11 Input, Simulation & Dummy-Audio Validation (`c1m1_hotel`)
+
+### Harness & Environment
+
+- **Script:** `replacements/linux/validate_gameplay_linux.py` (uses `Xvfb :96 -screen 0 640x480x24 -fbdir`, Mesa `llvmpipe`, `SDL_AUDIODRIVER=dummy` without `-nosound`, `LC_ALL=en_US.UTF-8`, and `xdotool` XTest event injection).
+- **Stack:** 20-binary source-built Linux stack at `c39850b` (`server.so` SHA-256 `839db86109ff3a0e80acc4d57bfb54ffb3cfc5e56105f7b56a06b2378d6f2c2b`, `0` unresolved symbols).
+- **Map:** `+map c1m1_hotel` (waited until `Survivor unpaused the game` at `t=97.1s`, then `+65s` for the Dead Center rooftop intro cutscene to complete before injecting input).
+
+### Direct Before/After Input & Visual Evidence
+
+| Step | Injected X11 Input (`xdotool`) | Exact Engine `getpos` State | Visual / HUD Proof (`640x480`) |
+|---|---|---|---|
+| **1. Baseline** (`t=163.7s`) | `key F9` (`getpos`), `key F10` (`soundinfo`) | `setpos 518.00 5631.93 2911.72; setang -0.00 154.99 -0.00` | Full HUD (Ellis/Coach/Rochelle/Nick `+100`), pistol viewmodel, ammo **`14`**, flashlight, blue fireaxe glow, doorway on left |
+| **2. Mouse-look** (`t=168.6s`) | `mousemove_relative -- 25 0` × 12 | `setpos 518.00 5631.93 2911.72; setang -0.00 135.19 -0.00` (**yaw `-19.80°` right**) | `80.88%` pixel delta; doorway shifted to far left, rooftop chain-link fence & sunset skybox entered on right |
+| **3. Keyboard move** (`t=177.7s`) | `keydown w` (8s) -> `keyup w` | `setpos 416.03 5690.22 2910.03; setang -0.00 135.19 -0.00` (**`117.45` Hammer units forward**, `Δx=-101.97, Δy=+58.29, Δz=-1.69`) | `88.73%` pixel delta; camera moved right up to bump-mapped stucco wall, flashlight spot tightened, instructor arrows shifted |
+| **4. Primary fire** (`t=190.7s`) | `mousedown 1` / `mouseup 1` × 3 | `setpos 416.03 5690.22 2910.03; setang -0.00 135.19 -0.00` | `93.36%` pixel delta; HUD ammo dropped **`14` -> `11`** (`-3` rounds), fresh bullet-hole decal on stucco wall under crosshair, concrete/plaster impact + ricochet sound events emitted |
+
+### Simulation, AI & Audio Pipeline Evidence
+
+- **Simulation & AI active:** Zero VScript errors (`mapspawn.nut` + `anv_mapfixes.nut` clean); `NextBot tickrate changed from 0 (0.000ms) to 3 (0.100ms)`; survivor bots moved and spoke (`Mechanic`, `Coach`, `Producer`); infected alerted, raged, took gunfire, and died.
+- **Audio pipeline (`SDL_AUDIODRIVER=dummy`, no `-nosound`):**
+  - `soundinfo` confirmed SDL audio device initialized cleanly: `Sound Device: SDL`, `Channels: 2`, `Samples: 32768`, `Bits/Sample: 16`, `Rate: 44100`, `total_channels: 65` (zero ALSA/SDL open errors).
+  - `S_StartSound` reached the mixer for ambient fire, music, footsteps, voice lines, infected alerts, pistol fire, and bullet impacts, but logged `Failed to load sound '...wav'` because our local scratch runtime mounts `depot_551` (common) + `depot_554` (Linux binaries) without Steam's separate English audio depot (`pistol_fire.wav` / `sound/weapons` are not in `depot_551/left4dead2/pak01_dir.vpk`).
+  - **Limitation:** Headless WSL2 with `SDL_AUDIODRIVER=dummy` cannot prove audible speaker output; real hardware audio playback and audio-depot mounting remain for desktop/audio validation.
+
+
 
 
 
