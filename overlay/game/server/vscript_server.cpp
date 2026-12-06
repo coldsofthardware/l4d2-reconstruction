@@ -1393,10 +1393,7 @@ static void Script_ReapplyInfectedFlags( int flags, HSCRIPT hEnt )
 		TheNextBots().ForEachBot( botflags );
 }
 
-static bool Script_HasPlayerControlledZombies()
-{
-	return CTerrorGameRules::HasPlayerControlledZombies();
-}
+#include "vscript_global_parity_l4d2.h"
 
 static int Script_GetFrameCount( void )
 {
@@ -1526,7 +1523,7 @@ bool VScriptServerInit()
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_ReapplyInfectedFlags, "ReapplyInfectedFlags", "Apply passed flags to passed infected or all commons if 2nd param is null" );
 
 				ScriptRegisterFunctionNamed( g_pScriptVM, Script_GetFrameCount, "GetFrameCount", "Returns the engines current frame count" );
-				ScriptRegisterFunctionNamed( g_pScriptVM, Script_HasPlayerControlledZombies, "HasPlayerControlledZombies", "Are players playing as zombies?" );
+				RegisterL4D2GlobalVScriptParity();
 
 #ifdef TERROR // @TODO: get rid of this pattern [2/13/2009 tom]
 				g_pScriptVM->RegisterInstance( TheDirector, "Director" );

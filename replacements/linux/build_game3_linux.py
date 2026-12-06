@@ -325,6 +325,7 @@ def build_server():
     server_flags = [
         "-DGAME_DLL=1",
         "-DBOTS=1",
+        f"-I{OVERLAY_ROOT}/game/server",
         f"-I{SRC_ROOT}/game/server",
         f"-I{SRC_ROOT}/game/shared",
         f"-I{SRC_ROOT}/utils/common",

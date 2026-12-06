@@ -878,6 +878,60 @@ Extracting the complete `BEGIN_SCRIPTDESC_ROOT( CDirector, "The director" )` str
     ```
 - **Remaining non-Director VScript gap (not yet needed on `c1m1_hotel`):** Retail 2021 `vscript_server.cpp` also added ~25 other post-2013 global/entity/NetProps script helpers (`Script_ClientPrint`, `ScriptEmitAmbientSoundOn`, `Script_ScreenShake`, `Script_ScreenFade`, `Script_PrecacheModel`, `Script_IsDedicatedServer`, `NetProps`, etc.) that were not triggered by `c1m1_hotel` boot but may be needed by other maps, mutations, or Workshop scripts.
 
+---
+
+## 25. Global & `NetProps` VScript Parity Inventory & Dual-Map Validation
+
+### Retail 2021 vs 2013 Source Global & `NetProps` Diff (30 Post-2013 Globals + `CNetPropManager` 23 Methods)
+
+Extracting the retail 2021 `server.so` global registration block after `Script_GetFrameCount` (`0xd3da01` / `0xd40168`) and `CNetPropManager` (`0xd3d046`) identified **30** post-2013 global VScript functions plus the **`NetProps` (`CNetPropManager`)** singleton (23 methods). **28/30** globals and all **23** `NetProps` methods are implemented in `overlay/game/server/netpropmanager_l4d2.h`, `overlay/game/server/vscript_global_parity_l4d2.h`, and `overlay/game/server/vscript_server.cpp`; **2** globals (`QueueSpeak`, `RushVictim`) are explicitly deferred because their 2013 response-criteria / mob-rush internal helpers differ from 2020 Last Stand overloads.
+
+| # | Script Name (Retail 2021) | Retail Symbol / Evidence | Signature / Semantics | Status & 2013 Backing |
+|---|---|---|---|---|
+| 1 | `ClientPrint` | `Script_ClientPrint` (`0xd3da2d`) | `void( HSCRIPT hPlayer, int iDest, const char *msg )` | **Implemented** (`UTIL_ClientPrintAll` / `ClientPrint`) |
+| 2 | `EmitAmbientSoundOn` | `ScriptEmitAmbientSoundOn` (`0xd3da40`) | `void( const char *snd, float vol, int lvl, int pitch, HSCRIPT hEnt )` | **Implemented** (`enginesound->EmitAmbientSound`) |
+| 3 | `StopAmbientSoundOn` | `ScriptStopAmbientSoundOn` (`0xd3da59`) | `void( const char *snd, HSCRIPT hEnt )` | **Implemented** (`pEnt->StopSound`) |
+| 4 | `SetFakeClientConVarValue` | `Script_SetFakeClientConVarValue` (`0xd3da72`) | `void( HSCRIPT hPlayer, const char *cvar, const char *val )` | **Implemented** (`engine->SetFakeClientConVarValue`) |
+| 5 | `ScreenShake` | `Script_ScreenShake` (`0xd3da8b`) | `void( Vector, float, float, float, float, int, bool )` | **Implemented** (`UTIL_ScreenShake`) |
+| 6 | `ScreenFade` | `Script_ScreenFade` (`0xd3da9e`) | `void( HSCRIPT, int r, int g, int b, int a, float, float, int )` | **Implemented** (`UTIL_ScreenFadeAll` / `UTIL_ScreenFade`) |
+| 7 | `PrecacheModel` | `Script_PrecacheModel` (`0xd3dac2`) | `int( const char *model )` | **Implemented** (`CBaseEntity::PrecacheModel`) |
+| 8 | `PrecacheSound` | `Script_PrecacheSound` (`0xd3dae9`) | `bool( const char *sound )` | **Implemented** (`CBaseEntity::PrecacheScriptSound`) |
+| 9 | `IsModelPrecached` | `Script_IsModelPrecached` (`0xd3dafe`) | `bool( const char *model )` | **Implemented** (`engine->IsModelPrecached`) |
+| 10 | `GetModelIndex` | `Script_GetModelIndex` (`0xd3db16`) | `int( const char *model )` | **Implemented** (`modelinfo->GetModelIndex`) |
+| 11 | `IsDedicatedServer` | `Script_IsDedicatedServer` (`0xd3db2b`) | `bool()` | **Implemented** (`engine->IsDedicatedServer`) |
+| 12 | `GetListenServerHost` | `Script_GetListenServerHost` (`0xd3db44`) | `HSCRIPT()` | **Implemented** (`ToHScript( UTIL_GetListenServerHost() )`) |
+| 13 | `GetSoundDuration` | `Script_GetSoundDuration` (`0xd3db5f`) | `float( const char *snd, const char *actor )` | **Implemented** (`CBaseEntity::GetSoundDuration`) |
+| 14 | `IsSoundPrecached` | `Script_IsSoundPrecached` (`0xd3db8a`) | `bool( const char *snd )` | **Implemented** (`enginesound->IsSoundPrecached`) |
+| 15 | `HasPlayerControlledZombies` | `Script_HasPlayerControlledZombies` (`0xd3dba2`) | `bool()` | **Implemented** (`CTerrorGameRules::HasPlayerControlledZombies`) |
+| 16 | `LocalTime` | `Script_GetLocalTime` (`0xd3dbbd`) | `void( HSCRIPT hTable )` (9 `tm` fields) | **Implemented** (`time` + `localtime_r` -> `g_pScriptVM->SetValue`) |
+| 17 | `ForceVersusStart` | `Script_ForceVersusStart` (`0xd3dbd1`) | `void()` | **Implemented** (`TheDirector->GetVersusMode()->ForceVersusStart`) |
+| 18 | `ForceSurvivalStart` | `Script_ForceSurvivalStart` (`0xd3dbe9`) | `void()` | **Implemented** (`CDirectorSurvivalMode::OnSurvivalRoundStarted`) |
+| 19 | `ForceScavengeStart` | `Script_ForceScavengeStart` (`0xd3dc03`) | `void()` | **Implemented** (`CDirectorScavengeMode::OnEndRoundSetupTime`) |
+| 20 | `QueueSpeak` | `Script_QueueSpeak` (`0xd3dc1d`) | `(hEntity, szConcept, flDelay, szCriteria)` | **Deferred** (2013 `QueueSpeak` criteria parser/signature not yet verified for raw string `szCriteria`) |
+| 21 | `RushVictim` | `Script_RushVictim` (`0xd3dc2f`) | `(hVictim, flRange)` | **Deferred** (2013 `Infected` mob-rush helper signature differs; not guessed silently) |
+| 22 | `IsMissionFinalMap` | `Script_IsMissionFinalMap` (`0xd3dc41`) | `bool()` | **Implemented** (`CTerrorGameRules::IsMissionFinalMap`) |
+| 23 | `FindRescueAreaTrigger` | `Script_FindRescueAreaTrigger` (`0xd3dc5a`) | `HSCRIPT()` | **Implemented** (`CDirectorChallengeMode::FindRescueAreaTrigger`) |
+| 24 | `GetDifficulty` | `Script_GetDifficulty` (`0xd3dc77`) | `int()` | **Implemented** (`GetDifficulty()`) |
+| 25 | `GetDifficultyString` | `Script_GetDifficultyString` (`0xd3dc8c`) | `const char *()` | **Implemented** (`GetDifficultyString( GetDifficulty() )`) |
+| 26 | `GetScavengeItemsGoal` | `Script_GetScavengeItemsGoal` (`0xd3dca7`) | `int()` | **Implemented** (`TerrorGameRules()->GetScavengeItemsGoal`) |
+| 27 | `GetScavengeItemsRemaining` | `Script_GetScavengeItemsRemaining` (`0xd3dcc3`) | `int()` | **Implemented** (`TerrorGameRules()->GetScavengeItemsRemaining`) |
+| 28 | `SetScavengeItemsGoal` | `Script_SetScavengeItemsGoal` (`0xd3dcdd`) | `void( int )` | **Implemented** (`TerrorGameRules()->SetScavengeItemsGoal`) |
+| 29 | `SetScavengeItemsRemaining` | `Script_SetScavengeItemsRemaining` (`0xd3dcf9`) | `void( int )` | **Implemented** (`TerrorGameRules()->SetScavengeItemsRemaining`) |
+| 30 | `HasConfigurableDifficultySetting` | `Script_HasConfigurableDifficultySetting` (`0xd404fb`) | `bool()` | **Implemented** (`CTerrorGameRules::HasConfigurableDifficultySetting`) |
+| +23 | `NetProps` (`CNetPropManager`) | `0xd3d046` (`Get/SetProp{Int,Float,Vector,Entity,String}[Array]`, `GetPropArraySize`, `HasProp`, `GetPropType`) | `SendTable` + `datamap_t` entity prop reader/writer | **Implemented** (`overlay/game/server/netpropmanager_l4d2.h`) |
+
+### Rebuilt Artifact & Dual-Map Regression Validation
+
+- **Rebuilt `/var/tmp/l4d2-linux-game3/server.so`:**
+  - **Size:** `26,135,596 B`
+  - **SHA-256:** `839db86109ff3a0e80acc4d57bfb54ffb3cfc5e56105f7b56a06b2378d6f2c2b`
+  - **`ldd -r` unresolved symbols:** **0**
+- **Dual-map boot regression (20-binary Linux stack, `LC_ALL=en_US.UTF-8`, 95s each):**
+  - **`+map c1m1_hotel`:** `VSCRIPT: Running mapspawn.nut` -> `Initializing Director's script` -> `VSCRIPT: Running anv_mapfixes.nut` -> `Anniversary Map Fixes` -> `Survivor unpaused the game` — **0 VScript errors**.
+  - **`+map c2m1_highway`:** `VSCRIPT: Running mapspawn.nut` -> `Initializing Director's script` -> `VSCRIPT: Running anv_mapfixes.nut` -> `Map: c2m1_highway` -> `Anniversary Map Fixes` — **0 VScript errors**.
+- **Remaining VScript gaps:** `QueueSpeak` and `RushVictim` (deferred until their exact 2013 criteria/mob-alert call paths are verified), plus any post-2013 `CBaseEntity`/`CTerrorPlayer` method additions if triggered by later maps or Workshop mutations.
+
+
 
 
 
