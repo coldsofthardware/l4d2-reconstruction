@@ -481,5 +481,62 @@ JOBS=8 python3 /mnt/c/Users/Administrator/repos/l4d2-reconstruction/replacements
 
 *(Runtime boot testing of the full 9-binary source-built core+graphics+engine stack is deferred to the next milestone.)*
 
+---
+
+## 14. 9-Binary Source-Built Stack Runtime Boot Test (`replacements/linux/test_stack9_linux.sh`)
+
+Substituted all 9 coherent source-built binaries (`libtier0.so`, `libvstdlib.so`, `libtogl.so`, `launcher.so`, `shaderapidx9.so`, `filesystem_stdio.so`, `materialsystem.so`, `stdshader_dx9.so`, `engine.so`) into a fresh scratch copy of legal local `depot_554` + `depot_551` under WSL2 Ubuntu 24.04 + Xvfb/Mesa `llvmpipe` (zero runtime payloads committed).
+
+### Exact Command
+
+```bash
+# Run 1: temporary validation-only 2013 reference libsteam_api.so
+bash /mnt/c/Users/Administrator/repos/l4d2-reconstruction/replacements/linux/test_stack9_linux.sh
+
+# Run 2: retail 2021 libsteam_api.so (isolating the next AppFramework module beyond inputsystem.so)
+USE_2013_STEAM_API=0 bash /mnt/c/Users/Administrator/repos/l4d2-reconstruction/replacements/linux/test_stack9_linux.sh
+```
+
+### Substituted Artifact Hashes & `ldd -r`
+
+All 9 binaries passed `ldd -r` inside the scratch `bin/` directory with **0 unresolved symbols**:
+
+- `libtier0.so`: `e9b4826fd785805a5e83bbd029c01893007db404591f5286d3cc99c355ff9c10`
+- `libvstdlib.so`: `0e265914fdc2496c2bb2b2eabaa28401ed0dd88916e04cf90859e5bb44c74114`
+- `libtogl.so`: `4f78ffe449eb71776941891b723e13dcdeb156df635c1d7cb4241a1168fe5839`
+- `launcher.so`: `b714e57908fd08c49b794aad8697c6b08c7a9c9de3c20ecd79657d7d7e821375`
+- `shaderapidx9.so`: `7d5488f9ab819248c5fc45376aa1c97dd3d715549121fec4a7a2061599781087`
+- `filesystem_stdio.so`: `d63671ef60a879dfe90603b8e95323617e3baabc40b8acd54acf76a8433def0c`
+- `materialsystem.so`: `5d5e73895b4e4c9cb835e5edaf50e454a5caf08cd2c1a906f61964cd44d0daaf`
+- `stdshader_dx9.so`: `32612ea50534077e400e1469b93c063abd6d995eb70c20a4924fb5078340a367`
+- `engine.so`: `11b9b2bc425781355a65a828ac5eee849d427c638be993abfeddef4f902f7d5a`
+
+### Boot-Stage Comparison vs Previous Runs
+
+| Run | Substituted Binaries | Farthest Stage Reached | Outcome / Exact Blocker |
+|---|---|---|---|
+| Retail baseline (`depot_554`) | None | `hl2_linux` -> `launcher` -> `engine` -> `shaderapidx9` -> `IDirect3DDevice9` -> texture load | Logs missing Steam client until timeout |
+| 3-binary triplet (`aa59cb6`) | `libtogl`, `launcher`, `shaderapidx9` | `CShaderDeviceMgrDx8::SetAdapter` -> `GetDeviceCaps` -> `ReadDXSupportKeyValues` | `SIGABRT` (`IKeyValuesSystem` `+0x4` vtable drift vs 2021 `libvstdlib.so`) |
+| 5-binary core+graphics (`72eba37`) | + `libtier0`, `libvstdlib` | `LauncherMain` -> `dlopen("bin/filesystem_stdio.so")` | Retail `filesystem_stdio.so`: `undefined symbol: CreateDisposableKeyValuesSystem` |
+| **9-binary stack (`USE_2013_STEAM_API=1`)** | + `filesystem_stdio`, `materialsystem`, `stdshader_dx9`, `engine` (+ temp 2013 `libsteam_api.so`) | `LauncherMain` -> `filesystem_stdio.so` -> SDL2/X11 + 32 GL probes -> `engine.so` -> `materialsystem.so` -> `AppFramework` loading `inputsystem.so` | **Clean exit (`0`, no crash):** retail `inputsystem.so` fails `dlopen` (`undefined symbol: SteamInternal_ContextInit` vs 2013 `libsteam_api.so`) |
+| **9-binary stack (`USE_2013_STEAM_API=0`)** | Same 9 + retail 2021 `libsteam_api.so` | Passes `inputsystem.so` -> `AppFramework` loading `studiorender.so` | **Clean exit (`0`, no crash):** retail `studiorender.so` fails `dlopen` (`undefined symbol: CreateDisposableKeyValuesSystem` vs 2013 `libvstdlib.so`) |
+
+### Next Blocker Classification & Remaining Retail-ABI Audit
+
+**Classification:** Mixed 2013-source vs 2021-retail ABI boundary on the remaining AppFramework support modules (zero crashes, zero core/ToGL/engine/graphics bugs).
+
+Auditing every remaining retail `.so` in `depot_554/bin/` and `left4dead2/bin/` via `ldd -r` against our 2013 `libtier0.so` + `libvstdlib.so` shows the exact set of modules that fail on 2021 `CreateDisposableKeyValuesSystem` (and therefore must be built from 2013 source):
+
+- **Next support/UI engine-boot modules (all source-present in `left-4-dead-2`):**
+  1. `inputsystem.so` (`inputsystem/`, needed for 2013 `libsteam_api.so` coherence)
+  2. `studiorender.so` (`studiorender/`, immediate next `AppFramework` failure)
+  3. `vgui2.so` (`vgui2/src/`)
+  4. `vguimatsurface.so` (`vgui2/vguimatsurface/`)
+  5. `soundemittersystem.so` (`soundemittersystem/`)
+  6. `gameui.so` (`gameui/`, plus optional `serverbrowser.so`, `valve_avi.so`, `bsppack.so`)
+- **Game modules (deferred):** `left4dead2/bin/client.so`, `server.so`, `matchmaking.so`.
+- **Already link cleanly (`0` unresolved) against 2013 core:** `datacache.so`, `vphysics.so`, `vscript.so`, `scenefilecache.so`, `shaderapiempty.so`, `vaudio_speex.so`.
+
+
 
 
