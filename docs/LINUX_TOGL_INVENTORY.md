@@ -588,6 +588,35 @@ JOBS=8 python3 /mnt/c/Users/Administrator/repos/l4d2-reconstruction/replacements
   - `CVideoMode_Common::SetupStartupGraphic()` calls `Error("Can't find background image 'materials/console/background01.vtf'")`, which blocks in `CLauncherLoggingListener::Log` -> `SDL_ShowSimpleMessageBox` (`waitpid`) under headless Xvfb.
   - Likely cause: `filesystem_stdio.so` VPK/search-path mounting of symlinked `depot_551/left4dead2/pak01_dir.vpk` (confirmed VPK v1 `0x55aa1234`) or L4D2 startup-graphic path resolution. Next milestone should diagnose why `filesystem_stdio.so` did not resolve `materials/console/background01.vtf` (and `materials/dev/identitylightwarp.vtf`) from `pak01_dir.vpk`.
 
+---
+
+## 16. `filesystem_stdio.so` VPK Mount Fix (`-D_FILE_OFFSET_BITS=64`) & 15-Binary Boot to `matchmaking.so`
+
+### Root Cause Evidence (`strace` + `stat`)
+
+- `strace -f -e trace=%file` on the 15-binary stack showed `CPackedStore::CPackedStore` calling `RelativePathToFullPath(".../pak01_dir.vpk")` -> `CFileSystem_Stdio::FS_stat()` -> `statx(".../pak01_dir.vpk")` (kernel returned `0` twice), then immediately falling back to `statx(".../pak01") = -1 ENOENT` and leaving every `CPackedStore` empty.
+- Checking `stat -L -c "%i"` on the symlinked `depot_551` VPKs showed 49-bit NTFS/9P inode numbers (`left4dead2/pak01_dir.vpk`: `ino=281474977129863 > UINT32_MAX`).
+- Because `filesystem_stdio.so` was compiled as 32-bit i386 without `-D_FILE_OFFSET_BITS=64`, glibc 2.39's 32-bit `stat()` rejected every 64-bit inode with `EOVERFLOW` (`-1`), breaking `FS_stat()` on any modern 64-bit-inode filesystem (WSL2 9P/NTFS, XFS, Btrfs, ZFS, large ext4/overlayfs).
+- `FS_stat(const char *, struct _stat *)` is internal to `filesystem/basefilesystem.h` (not exposed on `public/filesystem.h`), so enabling `-D_FILE_OFFSET_BITS=64` on `filesystem_stdio.so` is ABI-safe.
+
+### Fix & Rebuilt Artifact
+
+- Added `-D_FILE_OFFSET_BITS=64` to `build_filesystem_stdio()` in `replacements/linux/build_modules_linux.sh`.
+- Rebuilt `/var/tmp/l4d2-linux-modules/filesystem_stdio.so`:
+  - **Size:** `1,839,732 B`
+  - **SHA-256:** `63830eb1aade621f045d4e4335406a53f24c7b71404dc7f71c48165496902218`
+  - **`ldd -r` unresolved symbols:** **0**
+
+### Before / After 15-Binary Boot Comparison (WSL2/Xvfb/Mesa `llvmpipe`)
+
+| Run | `filesystem_stdio.so` | Farthest Stage Reached | Exact Blocker |
+|---|---|---|---|
+| Before (`5808911`) | 32-bit `stat` (`d63671ef...`) | `IDirect3DDevice9::Create` (`MultisampleType: 0`) -> `CTexture::LoadTextureBitsFromFile` (missing `identitylightwarp.vtf`) -> `SetupStartupGraphic()` | `Error("Can't find background image 'materials/console/background01.vtf'")` (all `pak01_dir.vpk` mounts failed with `EOVERFLOW`) |
+| **After (`-D_FILE_OFFSET_BITS=64`)** | 64-bit `stat` (`63830eb1...`) | `pak01_dir.vpk` mounted cleanly -> `IDirect3DDevice9::Create` (`MultisampleType: 2`) -> **passed `SetupStartupGraphic()` & `DrawStartupGraphic()`** -> **game-module loading (`left4dead2/bin/matchmaking.so`)** | Retail `left4dead2/bin/matchmaking.so`: `undefined symbol: CreateDisposableKeyValuesSystem` (2021 retail ABI boundary on game modules `matchmaking.so`, `client.so`, `server.so`) |
+
+*(Non-fatal observation for later rendering work: `Couldn't load vertex shader vertexlit_and_unlit_generic_vs20` / `vertexlit_and_unlit_generic_ps20b` was logged before `matchmaking.so` load; did not halt boot.)*
+
+
 
 
 

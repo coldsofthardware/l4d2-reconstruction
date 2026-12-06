@@ -67,6 +67,7 @@ build_filesystem_stdio() {
     -DFILESYSTEM_STDIO_EXPORTS=1
     -DDONT_PROTECT_FILEIO_FUNCTIONS=1
     -DPROTECTED_THINGS_ENABLE=1
+    -D_FILE_OFFSET_BITS=64
     -I"$SRC_ROOT/filesystem"
   )
 
