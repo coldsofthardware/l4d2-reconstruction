@@ -125,3 +125,37 @@ When Linux build work begins on an x86/multilib Linux host:
 2. Build 32-bit `libtogl.so` and verify exported `.dynsym` coverage against all symbols imported by locally built `launcher.so` and `shaderapidx9.so` (`ldd -r` / `nm -u` zero unresolved symbols).
 3. Boot `left4dead2_linux` with locally built `libtogl.so` (removing depot `libtogl.so` from the runtime) through main menu and `+map c1m1_hotel`, verifying shader compilation (`dx9asmtogl2`), FBO blit present, and absence of GL errors.
 4. Verify `srcds_linux +map c1m1_hotel` boots independently with no `libtogl.so` present.
+
+---
+
+## 6. MIT `ValveSoftware/ToGL` Replacement Build & `.dynsym` Verification
+
+Implemented in `replacements/togl/` on branch `linux-togl-replacement`:
+
+- **Upstream source:** [`ValveSoftware/ToGL`](https://github.com/ValveSoftware/ToGL) commit `7b64367f0e67b29bdc3343f43e440059c591216b` (MIT-style *TOGL Code License*, preserved at `replacements/togl/LICENSE`).
+- **Build path:** `replacements/togl/build_linux.sh` using WSL2 Ubuntu 24.04 (`g++ 13.3.0`, packages `g++-multilib`, `mesa-common-dev`, `libsdl2-dev`) compiling all 10 TOGL `.cpp` files + 18 `tier1`/`tier2`/`mathlib` helper TUs from the local L4D2 source tree as `-m32 -fPIC -O2 -std=gnu++98 -D_GLIBCXX_USE_CXX11_ABI=0`.
+- **Minimal source adaptations (4 total):**
+  1. `replacements/togl/public/togl/linuxwin/dxabstract_types.h`: added standard public `enum _D3DFORMAT` + vendor FourCC constants (`INTZ`/`RAWZ`/`NULL`/`DF16`/`DF24`/`ATI1`/`ATI2`) and `typedef struct _D3DMATRIX { ... } D3DMATRIX;` so `IDirect3DDevice9::SetTransform` mangling matches L4D2 (`PK10_D3DMATRIX`).
+  2. `replacements/togl/public/togl/linuxwin/glmgr.h`: fallback `#define DXABSTRACT_VS_LAST_BONE_SLOT (DXABSTRACT_VS_CLIP_PLANE_BASE - 1)`.
+  3. `replacements/togl/linuxwin/glentrypoints.cpp`: fallback to `LINUXMGR_INTERFACE_VERSION` when `SDLMGR_INTERFACE_VERSION` is not defined.
+  4. `replacements/togl/linuxwin/glmgrbasics.cpp`: guarded macOS-only `#include <sys/sysctl.h>` with `#ifdef OSX` and skipped duplicate `Plat_Rdtsc()` on Linux (already in L4D2 `tier0/platform.h`).
+- **Build artifact (local, not committed):** `/var/tmp/l4d2-togl-build/libtogl.so` (`764 KB`, `ELF 32-bit LSB shared object, Intel 80386`, `sha256: 2eb82597289c9832f110956c4bcdc966fd70d7a48dc215abd8611befb3761e2f`).
+
+### `.dynsym` Comparison vs Reference `lib/public/linux32/libtogl.so`
+
+Verified via `replacements/togl/compare_dynsym.py` and `ldd -r`:
+
+| Metric | Reference `libtogl.so` | Replacement `libtogl.so` | Notes |
+|---|---:|---:|---|
+| `DT_NEEDED` | `libtier0.so`, `libvstdlib.so`, `libm.so.6`, `libdl.so.2`, `libstdc++.so.6`, `libpthread.so.0`, `ld-linux.so.2`, `libc.so.6` | `libtier0.so`, `libvstdlib.so`, `libstdc++.so.6`, `libm.so.6`, `libgcc_s.so.1`, `libc.so.6` | `ldd -r` against L4D2 `libtier0.so` + `libvstdlib.so` reports **0 unresolved symbols** |
+| Exported `.dynsym` | **283** | **274** | **273 common** (100% of all non-inline functional TOGL/D3D9/D3DX exports match) |
+| Missing exports | — | **10** | 8 inline base-class dtors/vtables (`IUnknown::~IUnknown` D0/D1/D2, `_ZTV8IUnknown`, `IDirect3DResource9::~IDirect3DResource9` D0/D1/D2, `_ZTV18IDirect3DResource9`) + 2 legacy CRT symbols (`_init`, `_fini`) |
+| Extra exports | — | **1** | `D3DXMATRIX::operator!=(D3DXMATRIX const&) const` (`_ZNK10D3DXMATRIXneERKS_`) |
+| Undefined imports | **152** | **126** | **91 common**; 35 new are standard glibc/libm/libgcc helpers (`__isoc23_strtol`, `*_chk`, `cosf`/`powf`, `__divdi3`) plus `g_ClockSpeedSecondsMultiplier` (provided by `libtier0.so`) |
+
+### ABI & Versioning Caveats (No Runtime Parity Claimed Yet)
+
+1. **glibc symbol versions:** Building on Ubuntu 24.04 (`glibc 2.39`) introduces versioned imports up to `GLIBC_2.38` (`__isoc23_strtol`/`strtoul`/`wcstol`), `GLIBC_2.34`, `GLIBC_2.33` (`stat`), `GLIBC_2.29`, and `GLIBC_2.27`. For older Steam Linux Runtime (`scout`/`soldier`) targets, build inside the target runtime container instead.
+2. **`COpenGLEntryPoints` struct layout:** `ValveSoftware/ToGL`'s `glfuncs.h` appends 6 GL entrypoints relative to L4D2's `public/togl/linuxwin/glfuncs.h`. When building Linux `launcher.so` and `shaderapidx9.so` from source, compile them against `replacements/togl/public/` so both sides share the exact `COpenGLEntryPoints` layout; for drop-in testing against un-rebuilt retail binaries, verify field offsets before runtime testing.
+3. **Runtime validation pending:** This milestone verifies 32-bit compilation, linking, `ldd -r` resolution, and `.dynsym` parity only; full Linux client boot/map-load testing has not been run yet.
+
