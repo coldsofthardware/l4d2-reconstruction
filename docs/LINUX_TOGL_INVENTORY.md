@@ -380,4 +380,62 @@ Both directions of the 2013-vs-2021 ABI split are now proven with hard evidence:
 2. 2021 retail `filesystem_stdio.so`, `materialsystem.so`, and `engine.so` cannot run against 2013 `libtier0.so` + `libvstdlib.so` (missing `CreateDisposableKeyValuesSystem`, `TelemetrySetLevel`, `TelemetryTick`, plus the inverse `IKeyValuesSystem` vtable layout).
 3. All 5 source-built 2013 Linux binaries (`libtier0.so`, `libvstdlib.so`, `libtogl.so`, `launcher.so`, `shaderapidx9.so`) link cleanly with **0 unresolved symbols**. Rather than adding fragile cross-era ABI shims, the next justified milestone is building the remaining Linux core/engine modules (`filesystem_stdio.so`, `materialsystem.so`, `stdshader_dx9.so`, `engine.so`, etc.) from the matching 2013 L4D2 source tree.
 
+---
+
+## 11. Source-Built `filesystem_stdio.so`, `materialsystem.so`, and `stdshader_dx9.so` (`replacements/linux/build_modules_linux.sh`)
+
+Built all three next-layer Linux modules from the 2013 L4D2 source tree against our source-built `libtier0.so` + `libvstdlib.so` (`replacements/linux/build_modules_linux.sh`), with **zero source-file overlays required**.
+
+### Build Command
+
+```bash
+JOBS=8 TARGET=all bash replacements/linux/build_modules_linux.sh \
+  /path/to/left-4-dead-2 /var/tmp/l4d2-linux-core /var/tmp/l4d2-linux-modules
+```
+
+### Build Notes & Flags
+
+- **`filesystem_stdio.so` (8 TUs):** Compiled and linked cleanly on first attempt.
+- **`materialsystem.so` (23 TUs):** Required `-DUSE_SDL=1 -I/usr/include/SDL2` so `materialsystem/cmaterialsystem.cpp` sees `ILauncherMgr` / `g_pLauncherMgr`, plus `replacements/togl/glibc_finite_compat.c` for legacy glibc `<2.31` `__*_finite` symbols from prebuilt `bitmap.a`/`mathlib.a`.
+- **`stdshader_dx9.so` (95 TUs):** Uses the 341 `fxctmp9/*.inc` and 3 `vshtmp9/*.inc` shader headers already present in `materialsystem/stdshaders/`; required `-Wl,--allow-multiple-definition` for GCC 13 (`-fno-common`) duplicate `ConVarRef mat_fullbright` definitions across `lightmappedgeneric_dx9_helper.cpp`, `phong_dx9_helper.cpp`, and `vertexlitgeneric_dx9_helper.cpp`, plus `glibc_finite_compat.c`.
+
+### Artifacts & `ldd -r` Verification (Not Committed)
+
+| Artifact | Size | SHA-256 | `DT_NEEDED` (Source libs) | Exports | `ldd -r` Unresolved |
+|---|---:|---|---|---|---:|
+| `/var/tmp/l4d2-linux-modules/filesystem_stdio.so` | 1,839,720 B | `d63671ef60a879dfe90603b8e95323617e3baabc40b8acd54acf76a8433def0c` | `libtier0.so`, `libvstdlib.so` | `CreateInterface` (4 total) | **0** |
+| `/var/tmp/l4d2-linux-modules/materialsystem.so` | 4,211,576 B | `5d5e73895b4e4c9cb835e5edaf50e454a5caf08cd2c1a906f61964cd44d0daaf` | `libtier0.so`, `libvstdlib.so` | `CreateInterface` (14 total) | **0** |
+| `/var/tmp/l4d2-linux-modules/stdshader_dx9.so` | 1,925,704 B | `32612ea50534077e400e1469b93c063abd6d995eb70c20a4924fb5078340a367` | `libtier0.so` | `CreateInterface` (14 total) | **0** |
+
+### Local 2013 Static Archive Provenance Audit (Not Committed)
+
+Every prebuilt `.a` currently linked from local `left-4-dead-2/lib/public/linux32/` is a temporary reference convenience — **all 9 have full source in the tree** and can be replaced by source-built `-fPIC` archives (which will also eliminate `DT_TEXTREL` and `glibc_finite_compat.c`):
+
+| Local `.a` Archive | Linked By | Equivalent Source in `left-4-dead-2` | Status |
+|---|---|---|---|
+| `tier1.a` | `libvstdlib`, `launcher`, `shaderapidx9`, `filesystem_stdio`, `materialsystem`, `stdshader_dx9` | `tier1/` (18 TUs already built from source in `libtogl.so`) | Temporary; directly replaceable |
+| `tier2.a` | `launcher`, `shaderapidx9`, `filesystem_stdio`, `materialsystem` | `tier2/` | Temporary; directly replaceable |
+| `tier3.a` | `launcher` | `tier3/` | Temporary; directly replaceable |
+| `bitmap.a` | `shaderapidx9`, `materialsystem` | `bitmap/` | Temporary; directly replaceable |
+| `mathlib.a` | `shaderapidx9`, `materialsystem`, `stdshader_dx9` | `mathlib/` | Temporary; directly replaceable |
+| `vpklib.a` | `filesystem_stdio` | `vpklib/` | Temporary; directly replaceable |
+| `shaderlib.a` | `materialsystem`, `stdshader_dx9` | `materialsystem/shaderlib/` | Temporary; directly replaceable |
+| `vtf.a` | `materialsystem` | `vtf/` | Temporary; directly replaceable |
+| `libbz2.a` | `shaderapidx9` | `utils/bzip2/` (or system `libbz2-dev:i386`) | Temporary; FOSS/replaceable |
+
+---
+
+## 12. `engine.so` Linux Build-Requirements Inventory (`engine/engine.vpc` -> `engine/engine_inc.vpc`)
+
+Static inventory only (compilation not started in this milestone):
+
+- **Translation units:** **276** Linux-eligible C/C++ files in `engine/engine_inc.vpc` (including `engine/audio/private/snd_dev_sdl.cpp`, `snd_posix.cpp`, `voice_mixer_controls_openal.cpp`, `voice_record_openal.cpp`).
+- **Missing leak-tree files:** **1** — `public/crtmemdebug.cpp` (Win32 CRT debug-heap helper; not needed on Linux). Zero structural source absences found.
+- **Key defines (`engine_inc.vpc`):** `USE_CONVARS`, `VOICE_OVER_IP`, `BUMPMAP`, `__USEA3D`, `_ADD_EAX_`, `ENGINE_DLL`, `VERSION_SAFE_STEAM_API_INTERFACES`, `PROTECTED_THINGS_ENABLE`, `USE_BREAKPAD_HANDLER` (optional/removable for local Linux builds).
+- **Source-present static libraries required:** `tier1`, `tier2`, `tier3`, `appframework`, `bitmap`, `dmxloader`, `mathlib`, `matsys_controls`, `videocfg`, `vtf`, `vgui_controls`, `bzip2` (`utils/bzip2/`).
+- **External / FOSS Linux i386 dependencies (no Miles/Bink/CEF static links in Linux `engine.so`):**
+  - Retail `engine.so` `DT_NEEDED`: `libtier0.so`, `libvstdlib.so`, `libsteam_api.so`, `libSDL2-2.0.so.0`, `libopenal.so.1`, `librt.so.1`, `libm.so.6`, `libdl.so.2`, `libstdc++.so.6`, `libpthread.so.0`, `libc.so.6`.
+  - Additional link libs in `engine_inc.vpc`: `jpeglib`, `libz`, `libcurlssl`/`libssl`/`libcrypto` — all replaceable with standard Ubuntu i386 `-dev` packages (`libopenal-dev:i386`, `libjpeg-dev:i386`, `zlib1g-dev:i386`, `libcurl4-openssl-dev:i386`, `libssl-dev:i386`).
+  - `libsteam_api.so`: can initially link the local reference `lib/public/linux32/libsteam_api.so` or a Linux port of our Windows offline `steam_api` replacement.
+
 
