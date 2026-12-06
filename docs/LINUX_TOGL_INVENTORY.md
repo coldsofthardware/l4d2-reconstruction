@@ -756,6 +756,32 @@ Compiled and linked all three 32-bit Linux game modules (`JOBS=8`) from the 2013
   - Non-fatal `dev/bloomadd` / `dev/fade_blur` `$basetexture` warnings and `shadow_ps20b` centroid-mask warnings.
   - Note: No screenshots or game-content captures are committed to Git; local verification frames live under `/var/tmp/l4d2-linux-frames/` and `/var/tmp/l4d2-linux-frames2/`.
 
+---
+
+## 22. Post-Boot Linux Runtime Warning Triage (`c1m1_hotel`, `linux-togl-replacement`)
+
+Audited all recurring warnings/errors from `left4dead2/console.log` and unbuffered stdout/stderr across the validated 20-binary `c1m1_hotel` boot plus targeted probes (audio without `-nosound`, `SDL_AUDIODRIVER=dummy`, VScript/Director symbols, font lookup, shader warnings, and SDL2 input).
+
+### Warning & Subsystem Triage Table
+
+| Warning / Subsystem | Exact Text / Probe Result | Source Module / File | Freq | Impact | Classification & Concrete Remediation Plan |
+|---|---|---|---:|---|---|
+| **VScript `mapspawn.nuc` (`GetMapName`)** | `AN ERROR HAS OCCURED [the index 'GetMapName' does not exist]` in `left4dead2/scripts/vscripts/mapspawn.nuc` line 33 | `server.so` (`game/server/terror/director.cpp:571` `BEGIN_SCRIPTDESC_ROOT(CDirector)`) vs 2021 retail `mapspawn.nuc` | 1/map | **Gameplay logic** (aborts remainder of `mapspawn.nuc`; Director still initializes) | **Real 2013-vs-2021 VScript drift.** Retail 2021 `server.so` exposes 4 post-2013 `CDirector` script methods (`GetGameModeBase`, `GetMapName`, `GetSurvivorSet`, `IsL4D1Campaign`) missing from 2013 `director.cpp`. **Plan:** Add those `CDirector` script bindings in `overlay/game/server/terror/director.cpp` and verify `mapspawn.nuc` completes with zero errors. |
+| **Missing `resource/linux_fonts/*.ttf` & `marlett.ttf`** | `Couldn't find custom font file 'resource/linux_fonts/DejaVuSans*.ttf'` / `Liberation*.ttf` (7x) & `resource/marlett.ttf` (1x); `m_face->glyph->bitmap.width is 0 for ch:32 Trade Gothic Bold` (2x) | `vguimatsurface.so` reading `platform/resource/sourcescheme.res:988-994`; `marlett.ttf` lives at `platform/vgui/fonts/marlett.ttf` | 10/boot | **Cosmetic / log noise** (VGUI text renders crisply via fallback fonts in `frame_t015s.png`/`frame_t085s.png`) | **Non-blocker.** `depot_551` does not ship `resource/linux_fonts/`; `ch:32` is ASCII space (empty glyph bitmap is expected). **Plan:** Optional low-priority fontconfig/search-path wiring if non-Latin/console glyph parity is later needed. |
+| **Post-process `$basetexture` warnings** | `Requesting texture value from var "$basetexture" which is not a texture value (material: dev/bloomadd, dev/no_pixel_write, dev/lumcompare, dev/halo_add_to_screen, dev/blurgaussian_3x3, dev/fade_blur)` | `materialsystem.so` (`materialsystem/cmaterialvar.cpp:1196`) | 6/map | **Log noise** (HDR/bloom visibly rendered in `frame_t135s.png`) | **Non-blocker.** Standard Source engine warning when post-process materials bind procedural render targets (`_rt_FullFrameFB`) dynamically. No fix needed. |
+| **ToGL `shadow_ps20b` centroid mask** | `IDirect3DDevice9::CreatePixelShader: shaderapi's centroid mask (0x0000000E) differs from mask derived from shader name (0x0000001F) for shader ps-file shadow_ps20b` | `libtogl.so` (`replacements/togl/linuxwin/dxabstract.cpp:3854`) | 2/boot | **Log noise** (informational ToGL diagnostic; intentionally uses shader-name mask to keep VS/PS aligned) | **Non-blocker.** Confirmed intentional in ToGL source comments. No fix needed. |
+| **Debug shaders (`DebugLuxels`, `FillRate`, `DebugNormalMap`, `DebugDrawEnvmapMask`, `DebugDepth`)** | `Error: Material "..." uses unknown shader "..."` | `materialsystem.so` (debug-only shaders from `stdshader_dbg`, not part of release `stdshader_dx9.so`) | 6/boot | **Cosmetic / dev-only** | **Non-blocker.** Only affects debug visualization convars (`mat_luxels`, `mat_fillrate`, etc.). `vertexlit_and_unlit_generic_*` did **not** appear during `c1m1_hotel` rendering. |
+| **`engine/preloadtexture` refcount** | `Material engine/preloadtexture has bad reference count 0 when being bound` | `materialsystem.so` | 102/boot | **Log noise** (startup preload only; zero visual defect) | **Non-blocker.** Standard Source startup noise. |
+| **Audio (`SDLAUDIO` / OpenAL)** | Without `-nosound`: `SDLAUDIO: SDL_OpenAudioDevice() failed: ALSA: Couldn't open audio device: No such file or directory`. With `SDL_AUDIODRIVER=dummy` (without `-nosound`): **0 audio errors**, boots cleanly into `c1m1_hotel` (`Host_NewGame`). | `engine.so` (`engine/audio/private/snd_dev_sdl.cpp:237`; OpenAL is only used for mic capture in `voice_record_openal.cpp`) | 1/boot (headless) | **Environment-only** (no ALSA card 0 inside headless WSL2; clean fallback, zero crash) | **Working on Linux.** Real Linux desktops use PulseAudio/PipeWire/ALSA via SDL2; headless/CI tests can use `SDL_AUDIODRIVER=dummy` or `-nosound`. No audio replacement needed. |
+| **Input (`inputsystem.so` / SDL2)** | `Did not detect any valid joysticks.` (expected under Xvfb); SDL2 X11 window + mouse cursor rendered cleanly (`frame_t085s.png`), `Survivor unpaused the game` processed cleanly | `inputsystem.so` + `launcher.so` (`appframework/sdlmgr.cpp`) | 1/boot | **None in headless probe** | **No init blocker.** Interactive mouse-look/keyboard gameplay input should be verified in a real X11/Wayland desktop session during gameplay validation. |
+| **Misc map/cvar log noise** | `Parent cvar in server.dll not allowed (spit_scaling_min_scale)`, `UpdateSystemLevel: ConVar mat_queue_mode...`, `Can't use cheat cvar fog_*`, `String Table dictionary... should be rebuilt`, `Invalid counterterrorist spawnpoint`, `point_template` missing entities | `server.so` / `engine.so` / retail `c1m1_hotel.bsp` | varies | **Log noise** (standard retail L4D2 console output) | **Non-blocker.** Present in stock retail L4D2 as well. |
+
+### Triage Verdict
+
+- **Only 1 real post-boot functional issue identified:** 2013 `server.so` lacks the 4 post-2013 `CDirector` VScript methods (`GetMapName`, `GetGameModeBase`, `GetSurvivorSet`, `IsL4D1Campaign`) expected by retail 2021 `mapspawn.nuc`.
+- **All other prioritized warnings** (`linux_fonts`, `dev/bloomadd`, `shadow_ps20b`, debug shaders, `preloadtexture`, headless ALSA fallback, joystick count) are **cosmetic/log noise or headless-WSL2 environment artifacts**, not rendering/audio/input blockers.
+
+
 
 
 
