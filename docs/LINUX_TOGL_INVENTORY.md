@@ -729,6 +729,34 @@ Compiled and linked all three 32-bit Linux game modules (`JOBS=8`) from the 2013
   - Missing `resource/linux_fonts/*.ttf` / `marlett.ttf` warnings and `DebugLuxels`/`FillRate` debug-shader warnings (non-fatal).
   - Linux host requires `en_US.UTF-8` locale generated (`locale-gen en_US.UTF-8`) to avoid the `Host_PostInit()` warning dialog.
 
+---
+
+## 21. Rendered-Frame Verification (`+map c1m1_hotel`, Xvfb/Mesa `llvmpipe`)
+
+### Capture Method
+
+- Script: `replacements/linux/capture_frames_linux.py` (launches `Xvfb :97 -screen 0 640x480x24 -fbdir /var/tmp/l4d2-linux-fb`, boots the 20-binary source-built stack with offline `libsteam_api.so` and `+map c1m1_hotel`, reads XWD v7 framebuffer snapshots via `struct` + Pillow, saves PNGs locally outside Git under `/var/tmp/l4d2-linux-frames*`, and logs per-frame pixel statistics + `console.log` line counts).
+
+### Per-Timestamp Pixel Statistics & Visual Verdict
+
+| Timestamp | `console.log` stage | Non-black % | Unique RGB | Mean RGB | Visual Verdict (direct inspection) |
+|---|---|---:|---:|---|---|
+| `t=15s` | Startup / `UpdateSystemLevel` | `81.81%` | `39,382` | `(83.4, 67.0, 31.8)` | Crisp L4D2 startup splash (`background01.vtf`) + VGUI `"Loading..."` text |
+| `t=40s`–`t=85s` | Listen server -> `String Table` -> `Initiating Reserved Wanderers` | `99.74%` | `92,685`–`92,782` | `(93.9, 78.2, 66.6)` | Crisp Dead Center campaign loading poster (`"Joining a Campaign game. Starring: Coach, Ellis, Nick, Rochelle"`) + advancing VGUI progress bar + cursor |
+| `t=105s` | `Survivor unpaused the game` | `0.00%`–`0.33%` | `1`–`3` | `(0.0, 0.0, 0.0)` | Dead Center intro black `env_fade` just beginning to fade in (slow under software `llvmpipe`) |
+| `t=135s` | In-game (`c1m1_hotel` intro) | `100.00%` | `23,547` | `(195.4, 190.1, 173.4)` | **Actual 3D world geometry:** Dead Center rooftop helicopter intro cutscene (skybox, fog/HDR bloom, cell tower, rooftop structures, power lines, helicopter overhead) |
+| `t=165s` | In-game (`c1m1_hotel` spawn) | `100.00%` | `7,537` | `(49.6, 54.5, 49.9)` | **Actual 3D world geometry:** Hotel rooftop spawn area (bump-mapped stucco wall, lightmapped stairwell doorway with conduit pipes, floodlight, folding table with red first-aid kits and weapons) |
+
+### Summary Verdict
+
+- **PASS — full 3D world rendering verified on Linux:** The 20-binary source-built stack with MIT `libtogl.so` and offline `libsteam_api.so` renders startup UI, Dead Center loading UI, and full 3D `c1m1_hotel` world geometry (skybox, lightmaps, bump-mapped brushwork, dynamic props, fog/bloom) cleanly with **zero crashes, zero missing-texture checkerboards, and zero framebuffer corruption**.
+- **Non-fatal items observed (for later milestones):**
+  - `mapspawn.nuc` VScript `GetMapName` warning (2021 retail script vs 2013 `server.so`).
+  - Missing `resource/linux_fonts/*.ttf` / `marlett.ttf` warnings (VGUI text still rendered via fallback fonts).
+  - Non-fatal `dev/bloomadd` / `dev/fade_blur` `$basetexture` warnings and `shadow_ps20b` centroid-mask warnings.
+  - Note: No screenshots or game-content captures are committed to Git; local verification frames live under `/var/tmp/l4d2-linux-frames/` and `/var/tmp/l4d2-linux-frames2/`.
+
+
 
 
 
