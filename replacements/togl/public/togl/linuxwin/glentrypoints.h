@@ -241,7 +241,20 @@ public:
 		this->SetFuncName( fn );
 	}
 
+	CDynamicFunctionOpenGL(const char * /*libname*/, const char *fn, FunctionType fallback=NULL)
+	{
+		bool okay = true;
+		Lookup(fn, okay, fallback);
+		this->SetFuncName( fn );
+	}
+
 	CDynamicFunctionOpenGL(const char *fn, bool &okay, FunctionType fallback=NULL)
+	{
+		Lookup(fn, okay, fallback);
+		this->SetFuncName( fn );
+	}
+
+	CDynamicFunctionOpenGL(const char * /*libname*/, const char *fn, bool &okay, FunctionType fallback=NULL)
 	{
 		Lookup(fn, okay, fallback);
 		this->SetFuncName( fn );

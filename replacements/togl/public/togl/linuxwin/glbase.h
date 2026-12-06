@@ -37,6 +37,13 @@
 
 #ifdef USE_SDL
 #include "SDL_opengl.h"
+#if defined( _WIN32 )
+	#define LIBGL_SONAME "opengl32.dll"
+#elif defined( OSX )
+	#define LIBGL_SONAME "/System/Library/Frameworks/OpenGL.framework/Libraries/libGL.dylib"
+#else
+	#define LIBGL_SONAME "libGL.so.1"
+#endif
 #endif
 
 #ifdef OSX

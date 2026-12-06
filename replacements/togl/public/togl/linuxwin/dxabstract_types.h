@@ -262,6 +262,14 @@ typedef enum _D3DFORMAT
     D3DFMT_FORCE_DWORD          = 0x7fffffff
 } D3DFORMAT;
 
+#if !defined( _WIN32 ) && defined( IMAGEFORMAT_H )
+namespace ImageLoader
+{
+	ImageFormat D3DFormatToImageFormat( D3DFORMAT format );
+	D3DFORMAT ImageFormatToD3DFormat( ImageFormat format );
+}
+#endif
+
 #define D3DSI_OPCODE_MASK 0x0000FFFF
 #define D3DSP_TEXTURETYPE_MASK 0x78000000
 

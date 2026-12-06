@@ -222,4 +222,42 @@ Launched from scratch copy `/var/tmp/l4d2-linux-retail` via `xvfb-run -a -s "-sc
   2. **Internal `IDirect3DDevice9` struct layout drift (2013 vs. 2021):** 2021 retail `shaderapidx9.so` directly dereferences `IDirect3DDevice9` internal fields at 2021 offsets not matching 2013 `dxabstract.h`.
 - **Implication for reconstruction:** Full drop-in substitution into 2021 retail `shaderapidx9.so` is not required for the Linux reconstruction — compiling Linux `launcher.so` and `shaderapidx9.so` from the L4D2 source tree against `replacements/togl/public/` (using the matching `TOGL_ABI=2013` headers) eliminates both ABI mismatches by construction. Full runtime parity is **not** claimed until Linux `shaderapidx9.so` + `launcher.so` boot with replacement `libtogl.so`.
 
+---
+
+## 8. Source-Built Linux `launcher.so` and `shaderapidx9.so` (`replacements/togl/build_consumers_linux.sh`)
+
+Built both TOGL-consuming 32-bit Linux shared libraries directly from the L4D2 source tree against `replacements/togl/public/` and the replacement `libtogl.so` (`TOGL_ABI=2013`, GCC 13.3.0 `-m32` on WSL2 Ubuntu 24.04).
+
+### Build Commands
+
+```bash
+# 1. Build replacement libtogl.so (TOGL_ABI=2013)
+bash replacements/togl/build_linux.sh /path/to/left-4-dead-2 /var/tmp/l4d2-togl-build
+
+# 2. Build paired launcher.so and shaderapidx9.so against replacements/togl/public/ + libtogl.so
+TARGET=all bash replacements/togl/build_consumers_linux.sh \
+  /path/to/left-4-dead-2 /var/tmp/l4d2-togl-build /var/tmp/l4d2-linux-consumers
+```
+
+### Minimal Source & Header Fixes Required
+
+1. **`replacements/togl/public/togl/linuxwin/glbase.h`:** Defined `LIBGL_SONAME` (`"libGL.so.1"` on Linux) needed by `appframework/sdlmgr.cpp`.
+2. **`replacements/togl/public/togl/linuxwin/glentrypoints.h` + `linuxwin/glentrypoints.cpp`:** Added L4D2's 3-arg `CDynamicFunctionOpenGL(libname, fn, fallback)` / 4-arg `(libname, fn, okay, fallback)` constructor overloads for `appframework/sdlmgr.cpp`, and exported `DLL_GLOBAL_EXPORT void *VoidFnPtrLookup_GlMgr(...)` from `libtogl.so` so `launcher.so` resolves it dynamically.
+3. **`replacements/togl/public/togl/linuxwin/dxabstract_types.h`:** Declared `ImageLoader::D3DFormatToImageFormat` and `ImageLoader::ImageFormatToD3DFormat` on non-Win32 when `IMAGEFORMAT_H` is included (L4D2's leaked `public/bitmap/imageformat.h` guards these declarations with `#ifdef _WIN32`, even though `bitmap/imageformat.cpp` defines them unconditionally into `bitmap.a`).
+4. **`overlay/materialsystem/shaderapidx9/shaderdevicedx8.cpp`:** Fixed leak-tree typo on line 647 (`if ( pVendorID > 0 )` comparing `const char*` to `0` -> `if ( nVendorID > 0 )`, rejected by GCC 13).
+5. **`replacements/togl/build_consumers_linux.sh`:** Passed `-include time.h` (GCC 13 missing `<ctime>` in `public/tier0/vcrmode.h`), linked `-l:libSDL2-2.0.so.0` (avoiding Windows git-symlink text file `lib/public/linux32/libSDL2.so`), and linked `replacements/togl/glibc_finite_compat.c` into `shaderapidx9.so` to forward 9 legacy glibc `<2.31` `__*_finite` math symbols (`__pow_finite`, `__log_finite`, `__exp_finite`, `__expf_finite`, `__atan2_finite`, `__atan2f_finite`, `__acos_finite`, `__acosf_finite`, `__asin_finite`) still referenced by prebuilt 2013 `mathlib.a` / `bitmap.a`.
+
+### Build Artifacts & `ldd -r` Verification (Not Committed)
+
+| Artifact | Size | SHA-256 | Key Exports | `libtogl.so` Link | `ldd -r` Unresolved |
+|---|---:|---|---|---|---:|
+| `/var/tmp/l4d2-togl-build/libtogl.so` | 773,648 B | `f186a10af8b36fe3faa31a63b8b2d7883becbbef7c57f7e664c5b5a87e559afc` | `CreateInterface`, `Direct3DCreate9`, `GetOpenGLEntryPoints` (275 total) | *(self)* | **0** |
+| `/var/tmp/l4d2-linux-consumers/launcher.so` | 976,388 B | `d844166714d46dc5b293a8f526a9f84f57ff6edc881965b9ab014d37c54888da` | `CreateInterface`, `LauncherMain` (8 total) | `/var/tmp/l4d2-togl-build/libtogl.so` | **0** |
+| `/var/tmp/l4d2-linux-consumers/shaderapidx9.so` | 2,824,232 B | `7d5488f9ab819248c5fc45376aa1c97dd3d715549121fec4a7a2061599781087` | `CreateInterface` (17 total) | `/var/tmp/l4d2-togl-build/libtogl.so` | **0** |
+
+### Remaining Notes & Next Steps
+
+- Both `launcher.so` and `shaderapidx9.so` currently link the 2013 prebuilt static archives (`tier1.a`, `tier2.a`, `tier3.a`, `bitmap.a`, `mathlib.a`, `libbz2.a`) from `lib/public/linux32/` (triggering benign `DT_TEXTREL` linker warnings from the old non-PIC objects) and `libtier0.so`/`libvstdlib.so`. Compiling those static libs from source will remove `DT_TEXTREL` and `glibc_finite_compat.c`.
+- Runtime boot validation of this paired `libtogl.so` + `launcher.so` + `shaderapidx9.so` triplet (against either retail `depot_554` or source-built Linux `engine.so` / `materialsystem.so`) is the next milestone; runtime parity is not claimed yet.
+
 
