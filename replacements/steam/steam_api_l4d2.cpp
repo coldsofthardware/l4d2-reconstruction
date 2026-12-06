@@ -3,9 +3,12 @@
 // vtable layouts are 100% compiler-verified with zero manual slot offsets.
 
 #define _CRT_SECURE_NO_WARNINGS
+#define WIN32_LEAN_AND_MEAN
 #define STEAM_API_EXPORTS
 #define VERSION_SAFE_STEAM_API_INTERFACES
 
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -129,10 +132,11 @@ BOOL WINAPI DllMain( HINSTANCE, DWORD reason, LPVOID )
 
 static CSteamID GetLocalSteamID()
 {
-	const char *env = getenv( "L4D2_STEAM_ID" );
-	if ( env && env[0] )
+	char buf[64];
+	DWORD n = GetEnvironmentVariableA( "L4D2_STEAM_ID", buf, sizeof( buf ) );
+	if ( n > 0 && n < sizeof( buf ) )
 	{
-		unsigned __int64 v = _strtoui64( env, NULL, 10 );
+		unsigned __int64 v = _strtoui64( buf, NULL, 10 );
 		if ( v != 0 )
 			return CSteamID( (uint64)v );
 	}
@@ -141,8 +145,9 @@ static CSteamID GetLocalSteamID()
 
 static const char *GetLocalPersonaName()
 {
-	const char *env = getenv( "L4D2_PLAYER_NAME" );
-	return ( env && env[0] ) ? env : "Survivor";
+	static char nameBuf[128];
+	DWORD n = GetEnvironmentVariableA( "L4D2_PLAYER_NAME", nameBuf, sizeof( nameBuf ) );
+	return ( n > 0 && n < sizeof( nameBuf ) ) ? nameBuf : "Survivor";
 }
 
 // --- Offline callback dispatch queue (Client + GameServer) ---
@@ -373,143 +378,7 @@ static void QueueUserStatsReceived()
 	QueueCallbackImpl( UserStatsReceived_t::k_iCallback, false, &ev, sizeof( ev ) );
 }
 
-// --- Offline ISteamNetworking005 old socket table (slots 8-21) ---
-struct OfflineListenSocket
-{
-	bool active;
-	SNetListenSocket_t handle;
-	uint32 ip;
-	uint16 port;
-};
-
-struct OfflineConnSocket
-{
-	bool active;
-	SNetSocket_t handle;
-	CSteamID remoteID;
-	uint32 ip;
-	uint16 port;
-};
-
-static OfflineListenSocket g_ListenSockets[64];
-static OfflineConnSocket g_ConnSockets[64];
-static uint32 g_NextSocketHandle = 1;
-
-static SNetListenSocket_t NetCreateListenSocket( int, uint32 nIP, uint16 nPort, bool )
-{
-	for ( int i = 0; i < 64; ++i )
-	{
-		if ( !g_ListenSockets[i].active )
-		{
-			g_ListenSockets[i].active = true;
-			g_ListenSockets[i].handle = (SNetListenSocket_t)( g_NextSocketHandle++ );
-			g_ListenSockets[i].ip = nIP ? nIP : 0x7F000001u;
-			g_ListenSockets[i].port = nPort ? nPort : 27015;
-			return g_ListenSockets[i].handle;
-		}
-	}
-	return 0;
-}
-
-static SNetSocket_t NetCreateP2PConnectionSocket( CSteamID steamIDTarget, int, int, bool )
-{
-	for ( int i = 0; i < 64; ++i )
-	{
-		if ( !g_ConnSockets[i].active )
-		{
-			g_ConnSockets[i].active = true;
-			g_ConnSockets[i].handle = (SNetSocket_t)( g_NextSocketHandle++ );
-			g_ConnSockets[i].remoteID = steamIDTarget;
-			g_ConnSockets[i].ip = 0x7F000001u;
-			g_ConnSockets[i].port = 0;
-			return g_ConnSockets[i].handle;
-		}
-	}
-	return 0;
-}
-
-static SNetSocket_t NetCreateConnectionSocket( uint32 nIP, uint16 nPort, int )
-{
-	for ( int i = 0; i < 64; ++i )
-	{
-		if ( !g_ConnSockets[i].active )
-		{
-			g_ConnSockets[i].active = true;
-			g_ConnSockets[i].handle = (SNetSocket_t)( g_NextSocketHandle++ );
-			g_ConnSockets[i].remoteID = CSteamID();
-			g_ConnSockets[i].ip = nIP;
-			g_ConnSockets[i].port = nPort;
-			return g_ConnSockets[i].handle;
-		}
-	}
-	return 0;
-}
-
-static bool NetDestroySocket( SNetSocket_t hSocket )
-{
-	for ( int i = 0; i < 64; ++i )
-	{
-		if ( g_ConnSockets[i].active && g_ConnSockets[i].handle == hSocket )
-		{
-			g_ConnSockets[i].active = false;
-			return true;
-		}
-	}
-	return false;
-}
-
-static bool NetDestroyListenSocket( SNetListenSocket_t hSocket )
-{
-	for ( int i = 0; i < 64; ++i )
-	{
-		if ( g_ListenSockets[i].active && g_ListenSockets[i].handle == hSocket )
-		{
-			g_ListenSockets[i].active = false;
-			return true;
-		}
-	}
-	return false;
-}
-
-static bool NetGetSocketInfo( SNetSocket_t hSocket, CSteamID *pSteamIDRemote, int *peSocketStatus, uint32 *punIPRemote, uint16 *punPortRemote )
-{
-	for ( int i = 0; i < 64; ++i )
-	{
-		if ( g_ConnSockets[i].active && g_ConnSockets[i].handle == hSocket )
-		{
-			if ( pSteamIDRemote ) *pSteamIDRemote = g_ConnSockets[i].remoteID;
-			if ( peSocketStatus ) *peSocketStatus = k_ESNetSocketStateConnected;
-			if ( punIPRemote ) *punIPRemote = g_ConnSockets[i].ip;
-			if ( punPortRemote ) *punPortRemote = g_ConnSockets[i].port;
-			return true;
-		}
-	}
-	return false;
-}
-
-static bool NetGetListenSocketInfo( SNetListenSocket_t hListenSocket, uint32 *pnIP, uint16 *pnPort )
-{
-	for ( int i = 0; i < 64; ++i )
-	{
-		if ( g_ListenSockets[i].active && g_ListenSockets[i].handle == hListenSocket )
-		{
-			if ( pnIP ) *pnIP = g_ListenSockets[i].ip;
-			if ( pnPort ) *pnPort = g_ListenSockets[i].port;
-			return true;
-		}
-	}
-	return false;
-}
-
-static ESNetSocketConnectionType NetGetSocketConnectionType( SNetSocket_t hSocket )
-{
-	for ( int i = 0; i < 64; ++i )
-	{
-		if ( g_ConnSockets[i].active && g_ConnSockets[i].handle == hSocket )
-			return k_ESNetSocketConnectionTypeUDP;
-	}
-	return k_ESNetSocketConnectionTypeNotConnected;
-}
+#include "steam_networking_l4d2.h"
 
 class CSteamClientOffline;
 class CSteamUserOffline;
@@ -805,28 +674,28 @@ public:
 class CSteamNetworkingOffline : public ISteamNetworking
 {
 public:
-	virtual bool SendP2PPacket( CSteamID steamIDRemote, const void *pubData, uint32 cubData, EP2PSend eP2PSendType, int nChannel ) { SteamTraceMethod( "ISteamNetworking", "SendP2PPacket" ); return false; }
-	virtual bool IsP2PPacketAvailable( uint32 *pcubMsgSize, int nChannel ) { SteamTraceMethod( "ISteamNetworking", "IsP2PPacketAvailable" ); return false; }
-	virtual bool ReadP2PPacket( void *pubDest, uint32 cubDest, uint32 *pcubMsgSize, CSteamID *psteamIDRemote, int nChannel ) { SteamTraceMethod( "ISteamNetworking", "ReadP2PPacket" ); return false; }
+	virtual bool SendP2PPacket( CSteamID steamIDRemote, const void *pubData, uint32 cubData, EP2PSend eP2PSendType, int nChannel ) { SteamTraceMethod( "ISteamNetworking", "SendP2PPacket" ); return L4D2Net::Transport::Get().SendP2P( steamIDRemote, pubData, cubData, nChannel ); }
+	virtual bool IsP2PPacketAvailable( uint32 *pcubMsgSize, int nChannel ) { SteamTraceMethod( "ISteamNetworking", "IsP2PPacketAvailable" ); return L4D2Net::Transport::Get().IsP2PAvailable( pcubMsgSize, nChannel ); }
+	virtual bool ReadP2PPacket( void *pubDest, uint32 cubDest, uint32 *pcubMsgSize, CSteamID *psteamIDRemote, int nChannel ) { SteamTraceMethod( "ISteamNetworking", "ReadP2PPacket" ); return L4D2Net::Transport::Get().ReadP2P( pubDest, cubDest, pcubMsgSize, psteamIDRemote, nChannel ); }
 	virtual bool AcceptP2PSessionWithUser( CSteamID steamIDRemote ) { SteamTraceMethod( "ISteamNetworking", "AcceptP2PSessionWithUser" ); return true; }
 	virtual bool CloseP2PSessionWithUser( CSteamID steamIDRemote ) { SteamTraceMethod( "ISteamNetworking", "CloseP2PSessionWithUser" ); return true; }
 	virtual bool CloseP2PChannelWithUser( CSteamID steamIDRemote, int nChannel ) { SteamTraceMethod( "ISteamNetworking", "CloseP2PChannelWithUser" ); return true; }
-	virtual bool GetP2PSessionState( CSteamID steamIDRemote, P2PSessionState_t *pConnectionState ) { SteamTraceMethod( "ISteamNetworking", "GetP2PSessionState" ); return false; }
+	virtual bool GetP2PSessionState( CSteamID steamIDRemote, P2PSessionState_t *pConnectionState ) { SteamTraceMethod( "ISteamNetworking", "GetP2PSessionState" ); return L4D2Net::Transport::Get().GetP2PSessionState( steamIDRemote, pConnectionState ); }
 	virtual bool AllowP2PPacketRelay( bool bAllow ) { SteamTraceMethod( "ISteamNetworking", "AllowP2PPacketRelay" ); return false; }
-	virtual SNetListenSocket_t CreateListenSocket( int nVirtualP2PPort, uint32 nIP, uint16 nPort, bool bAllowUseOfPacketRelay ) { SteamTraceMethod( "ISteamNetworking", "CreateListenSocket" ); return NetCreateListenSocket( nVirtualP2PPort, nIP, nPort, bAllowUseOfPacketRelay ); }
-	virtual SNetSocket_t CreateP2PConnectionSocket( CSteamID steamIDTarget, int nVirtualPort, int nTimeoutSec, bool bAllowUseOfPacketRelay ) { SteamTraceMethod( "ISteamNetworking", "CreateP2PConnectionSocket" ); return NetCreateP2PConnectionSocket( steamIDTarget, nVirtualPort, nTimeoutSec, bAllowUseOfPacketRelay ); }
-	virtual SNetSocket_t CreateConnectionSocket( uint32 nIP, uint16 nPort, int nTimeoutSec ) { SteamTraceMethod( "ISteamNetworking", "CreateConnectionSocket" ); return NetCreateConnectionSocket( nIP, nPort, nTimeoutSec ); }
-	virtual bool DestroySocket( SNetSocket_t hSocket, bool bNotifyRemoteEnd ) { SteamTraceMethod( "ISteamNetworking", "DestroySocket" ); return NetDestroySocket( hSocket ); }
-	virtual bool DestroyListenSocket( SNetListenSocket_t hSocket, bool bNotifyRemoteEnd ) { SteamTraceMethod( "ISteamNetworking", "DestroyListenSocket" ); return NetDestroyListenSocket( hSocket ); }
-	virtual bool SendDataOnSocket( SNetSocket_t hSocket, void *pubData, uint32 cubData, bool bReliable ) { SteamTraceMethod( "ISteamNetworking", "SendDataOnSocket" ); return false; }
-	virtual bool IsDataAvailableOnSocket( SNetSocket_t hSocket, uint32 *pcubMsgSize ) { SteamTraceMethod( "ISteamNetworking", "IsDataAvailableOnSocket" ); if ( pcubMsgSize ) *pcubMsgSize = 0; return false; }
-	virtual bool RetrieveDataFromSocket( SNetSocket_t hSocket, void *pubDest, uint32 cubDest, uint32 *pcubMsgSize ) { SteamTraceMethod( "ISteamNetworking", "RetrieveDataFromSocket" ); if ( pcubMsgSize ) *pcubMsgSize = 0; return false; }
-	virtual bool IsDataAvailable( SNetListenSocket_t hListenSocket, uint32 *pcubMsgSize, SNetSocket_t *phSocket ) { SteamTraceMethod( "ISteamNetworking", "IsDataAvailable" ); if ( pcubMsgSize ) *pcubMsgSize = 0; if ( phSocket ) *phSocket = 0; return false; }
-	virtual bool RetrieveData( SNetListenSocket_t hListenSocket, void *pubDest, uint32 cubDest, uint32 *pcubMsgSize, SNetSocket_t *phSocket ) { SteamTraceMethod( "ISteamNetworking", "RetrieveData" ); if ( pcubMsgSize ) *pcubMsgSize = 0; if ( phSocket ) *phSocket = 0; return false; }
-	virtual bool GetSocketInfo( SNetSocket_t hSocket, CSteamID *pSteamIDRemote, int *peSocketStatus, uint32 *punIPRemote, uint16 *punPortRemote ) { SteamTraceMethod( "ISteamNetworking", "GetSocketInfo" ); return NetGetSocketInfo( hSocket, pSteamIDRemote, peSocketStatus, punIPRemote, punPortRemote ); }
-	virtual bool GetListenSocketInfo( SNetListenSocket_t hListenSocket, uint32 *pnIP, uint16 *pnPort ) { SteamTraceMethod( "ISteamNetworking", "GetListenSocketInfo" ); return NetGetListenSocketInfo( hListenSocket, pnIP, pnPort ); }
-	virtual ESNetSocketConnectionType GetSocketConnectionType( SNetSocket_t hSocket ) { SteamTraceMethod( "ISteamNetworking", "GetSocketConnectionType" ); return NetGetSocketConnectionType( hSocket ); }
-	virtual int GetMaxPacketSize( SNetSocket_t hSocket ) { SteamTraceMethod( "ISteamNetworking", "GetMaxPacketSize" ); return 1200; }
+	virtual SNetListenSocket_t CreateListenSocket( int nVirtualP2PPort, uint32 nIP, uint16 nPort, bool bAllowUseOfPacketRelay ) { SteamTraceMethod( "ISteamNetworking", "CreateListenSocket" ); return L4D2Net::Transport::Get().CreateListen( nVirtualP2PPort, nIP, nPort, bAllowUseOfPacketRelay ); }
+	virtual SNetSocket_t CreateP2PConnectionSocket( CSteamID steamIDTarget, int nVirtualPort, int nTimeoutSec, bool bAllowUseOfPacketRelay ) { SteamTraceMethod( "ISteamNetworking", "CreateP2PConnectionSocket" ); return L4D2Net::Transport::Get().CreateP2PConn( steamIDTarget, nVirtualPort, nTimeoutSec, bAllowUseOfPacketRelay ); }
+	virtual SNetSocket_t CreateConnectionSocket( uint32 nIP, uint16 nPort, int nTimeoutSec ) { SteamTraceMethod( "ISteamNetworking", "CreateConnectionSocket" ); return 0; }
+	virtual bool DestroySocket( SNetSocket_t hSocket, bool bNotifyRemoteEnd ) { SteamTraceMethod( "ISteamNetworking", "DestroySocket" ); return L4D2Net::Transport::Get().DestroySock( hSocket, bNotifyRemoteEnd ); }
+	virtual bool DestroyListenSocket( SNetListenSocket_t hSocket, bool bNotifyRemoteEnd ) { SteamTraceMethod( "ISteamNetworking", "DestroyListenSocket" ); return L4D2Net::Transport::Get().DestroyListen( hSocket, bNotifyRemoteEnd ); }
+	virtual bool SendDataOnSocket( SNetSocket_t hSocket, void *pubData, uint32 cubData, bool bReliable ) { SteamTraceMethod( "ISteamNetworking", "SendDataOnSocket" ); return L4D2Net::Transport::Get().SendData( hSocket, pubData, cubData ); }
+	virtual bool IsDataAvailableOnSocket( SNetSocket_t hSocket, uint32 *pcubMsgSize ) { SteamTraceMethod( "ISteamNetworking", "IsDataAvailableOnSocket" ); return L4D2Net::Transport::Get().IsDataAvailOnSock( hSocket, pcubMsgSize ); }
+	virtual bool RetrieveDataFromSocket( SNetSocket_t hSocket, void *pubDest, uint32 cubDest, uint32 *pcubMsgSize ) { SteamTraceMethod( "ISteamNetworking", "RetrieveDataFromSocket" ); return L4D2Net::Transport::Get().RetrieveFromSock( hSocket, pubDest, cubDest, pcubMsgSize ); }
+	virtual bool IsDataAvailable( SNetListenSocket_t hListenSocket, uint32 *pcubMsgSize, SNetSocket_t *phSocket ) { SteamTraceMethod( "ISteamNetworking", "IsDataAvailable" ); return L4D2Net::Transport::Get().IsDataAvailListen( hListenSocket, pcubMsgSize, phSocket ); }
+	virtual bool RetrieveData( SNetListenSocket_t hListenSocket, void *pubDest, uint32 cubDest, uint32 *pcubMsgSize, SNetSocket_t *phSocket ) { SteamTraceMethod( "ISteamNetworking", "RetrieveData" ); return L4D2Net::Transport::Get().RetrieveFromListen( hListenSocket, pubDest, cubDest, pcubMsgSize, phSocket ); }
+	virtual bool GetSocketInfo( SNetSocket_t hSocket, CSteamID *pSteamIDRemote, int *peSocketStatus, uint32 *punIPRemote, uint16 *punPortRemote ) { SteamTraceMethod( "ISteamNetworking", "GetSocketInfo" ); return L4D2Net::Transport::Get().GetSockInfo( hSocket, pSteamIDRemote, peSocketStatus, punIPRemote, punPortRemote ); }
+	virtual bool GetListenSocketInfo( SNetListenSocket_t hListenSocket, uint32 *pnIP, uint16 *pnPort ) { SteamTraceMethod( "ISteamNetworking", "GetListenSocketInfo" ); return L4D2Net::Transport::Get().GetListenInfo( hListenSocket, pnIP, pnPort ); }
+	virtual ESNetSocketConnectionType GetSocketConnectionType( SNetSocket_t hSocket ) { SteamTraceMethod( "ISteamNetworking", "GetSocketConnectionType" ); return L4D2Net::Transport::Get().GetConnType( hSocket ); }
+	virtual int GetMaxPacketSize( SNetSocket_t hSocket ) { SteamTraceMethod( "ISteamNetworking", "GetMaxPacketSize" ); return L4D2Net::k_MaxPacket; }
 };
 class CSteamRemoteStorageOffline : public ISteamRemoteStorage
 {

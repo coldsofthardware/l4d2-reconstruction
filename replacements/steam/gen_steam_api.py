@@ -92,22 +92,27 @@ OVERRIDES = {
     ("CSteamMatchmakingOffline", "GetLobbyData"): 'return "";',
     ("CSteamMatchmakingOffline", "GetLobbyMemberData"): 'return "";',
     ("CSteamMatchmakingOffline", "GetLobbyOwner"): "return GetLocalSteamID();",
+    ("CSteamNetworkingOffline", "SendP2PPacket"): "return L4D2Net::Transport::Get().SendP2P( steamIDRemote, pubData, cubData, nChannel );",
+    ("CSteamNetworkingOffline", "IsP2PPacketAvailable"): "return L4D2Net::Transport::Get().IsP2PAvailable( pcubMsgSize, nChannel );",
+    ("CSteamNetworkingOffline", "ReadP2PPacket"): "return L4D2Net::Transport::Get().ReadP2P( pubDest, cubDest, pcubMsgSize, psteamIDRemote, nChannel );",
     ("CSteamNetworkingOffline", "AcceptP2PSessionWithUser"): "return true;",
     ("CSteamNetworkingOffline", "CloseP2PSessionWithUser"): "return true;",
     ("CSteamNetworkingOffline", "CloseP2PChannelWithUser"): "return true;",
-    ("CSteamNetworkingOffline", "CreateListenSocket"): "return NetCreateListenSocket( nVirtualP2PPort, nIP, nPort, bAllowUseOfPacketRelay );",
-    ("CSteamNetworkingOffline", "CreateP2PConnectionSocket"): "return NetCreateP2PConnectionSocket( steamIDTarget, nVirtualPort, nTimeoutSec, bAllowUseOfPacketRelay );",
-    ("CSteamNetworkingOffline", "CreateConnectionSocket"): "return NetCreateConnectionSocket( nIP, nPort, nTimeoutSec );",
-    ("CSteamNetworkingOffline", "DestroySocket"): "return NetDestroySocket( hSocket );",
-    ("CSteamNetworkingOffline", "DestroyListenSocket"): "return NetDestroyListenSocket( hSocket );",
-    ("CSteamNetworkingOffline", "IsDataAvailableOnSocket"): "if ( pcubMsgSize ) *pcubMsgSize = 0; return false;",
-    ("CSteamNetworkingOffline", "RetrieveDataFromSocket"): "if ( pcubMsgSize ) *pcubMsgSize = 0; return false;",
-    ("CSteamNetworkingOffline", "IsDataAvailable"): "if ( pcubMsgSize ) *pcubMsgSize = 0; if ( phSocket ) *phSocket = 0; return false;",
-    ("CSteamNetworkingOffline", "RetrieveData"): "if ( pcubMsgSize ) *pcubMsgSize = 0; if ( phSocket ) *phSocket = 0; return false;",
-    ("CSteamNetworkingOffline", "GetSocketInfo"): "return NetGetSocketInfo( hSocket, pSteamIDRemote, peSocketStatus, punIPRemote, punPortRemote );",
-    ("CSteamNetworkingOffline", "GetListenSocketInfo"): "return NetGetListenSocketInfo( hListenSocket, pnIP, pnPort );",
-    ("CSteamNetworkingOffline", "GetSocketConnectionType"): "return NetGetSocketConnectionType( hSocket );",
-    ("CSteamNetworkingOffline", "GetMaxPacketSize"): "return 1200;",
+    ("CSteamNetworkingOffline", "GetP2PSessionState"): "return L4D2Net::Transport::Get().GetP2PSessionState( steamIDRemote, pConnectionState );",
+    ("CSteamNetworkingOffline", "CreateListenSocket"): "return L4D2Net::Transport::Get().CreateListen( nVirtualP2PPort, nIP, nPort, bAllowUseOfPacketRelay );",
+    ("CSteamNetworkingOffline", "CreateP2PConnectionSocket"): "return L4D2Net::Transport::Get().CreateP2PConn( steamIDTarget, nVirtualPort, nTimeoutSec, bAllowUseOfPacketRelay );",
+    ("CSteamNetworkingOffline", "CreateConnectionSocket"): "return 0;",
+    ("CSteamNetworkingOffline", "DestroySocket"): "return L4D2Net::Transport::Get().DestroySock( hSocket, bNotifyRemoteEnd );",
+    ("CSteamNetworkingOffline", "DestroyListenSocket"): "return L4D2Net::Transport::Get().DestroyListen( hSocket, bNotifyRemoteEnd );",
+    ("CSteamNetworkingOffline", "SendDataOnSocket"): "return L4D2Net::Transport::Get().SendData( hSocket, pubData, cubData );",
+    ("CSteamNetworkingOffline", "IsDataAvailableOnSocket"): "return L4D2Net::Transport::Get().IsDataAvailOnSock( hSocket, pcubMsgSize );",
+    ("CSteamNetworkingOffline", "RetrieveDataFromSocket"): "return L4D2Net::Transport::Get().RetrieveFromSock( hSocket, pubDest, cubDest, pcubMsgSize );",
+    ("CSteamNetworkingOffline", "IsDataAvailable"): "return L4D2Net::Transport::Get().IsDataAvailListen( hListenSocket, pcubMsgSize, phSocket );",
+    ("CSteamNetworkingOffline", "RetrieveData"): "return L4D2Net::Transport::Get().RetrieveFromListen( hListenSocket, pubDest, cubDest, pcubMsgSize, phSocket );",
+    ("CSteamNetworkingOffline", "GetSocketInfo"): "return L4D2Net::Transport::Get().GetSockInfo( hSocket, pSteamIDRemote, peSocketStatus, punIPRemote, punPortRemote );",
+    ("CSteamNetworkingOffline", "GetListenSocketInfo"): "return L4D2Net::Transport::Get().GetListenInfo( hListenSocket, pnIP, pnPort );",
+    ("CSteamNetworkingOffline", "GetSocketConnectionType"): "return L4D2Net::Transport::Get().GetConnType( hSocket );",
+    ("CSteamNetworkingOffline", "GetMaxPacketSize"): "return L4D2Net::k_MaxPacket;",
     ("CSteamRemoteStorageOffline", "GetFileNameAndSize"): 'if ( pnFileSizeInBytes ) *pnFileSizeInBytes = 0; return "";',
     ("CSteamRemoteStorageOffline", "GetQuota"): "if ( pnTotalBytes ) *pnTotalBytes = 100 * 1024 * 1024; if ( puAvailableBytes ) *puAvailableBytes = 100 * 1024 * 1024; return true;",
     ("CSteamGameServerOffline", "InitGameServer"): "return true;",
@@ -260,9 +265,12 @@ def main():
 // vtable layouts are 100% compiler-verified with zero manual slot offsets.
 
 #define _CRT_SECURE_NO_WARNINGS
+#define WIN32_LEAN_AND_MEAN
 #define STEAM_API_EXPORTS
 #define VERSION_SAFE_STEAM_API_INTERFACES
 
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -386,20 +394,22 @@ BOOL WINAPI DllMain( HINSTANCE, DWORD reason, LPVOID )
 
 static CSteamID GetLocalSteamID()
 {{
-\tconst char *env = getenv( "L4D2_STEAM_ID" );
-\tif ( env && env[0] )
-\t{{
-\t\tunsigned __int64 v = _strtoui64( env, NULL, 10 );
-\t\tif ( v != 0 )
-\t\t\treturn CSteamID( (uint64)v );
-\t}}
-\treturn CSteamID( (uint64)0x0110000100000001ULL );
+	char buf[64];
+	DWORD n = GetEnvironmentVariableA( "L4D2_STEAM_ID", buf, sizeof( buf ) );
+	if ( n > 0 && n < sizeof( buf ) )
+	{{
+		unsigned __int64 v = _strtoui64( buf, NULL, 10 );
+		if ( v != 0 )
+			return CSteamID( (uint64)v );
+	}}
+	return CSteamID( (uint64)0x0110000100000001ULL );
 }}
 
 static const char *GetLocalPersonaName()
 {{
-\tconst char *env = getenv( "L4D2_PLAYER_NAME" );
-\treturn ( env && env[0] ) ? env : "Survivor";
+	static char nameBuf[128];
+	DWORD n = GetEnvironmentVariableA( "L4D2_PLAYER_NAME", nameBuf, sizeof( nameBuf ) );
+	return ( n > 0 && n < sizeof( nameBuf ) ) ? nameBuf : "Survivor";
 }}
 
 // --- Offline callback dispatch queue (Client + GameServer) ---
@@ -630,143 +640,7 @@ static void QueueUserStatsReceived()
 	QueueCallbackImpl( UserStatsReceived_t::k_iCallback, false, &ev, sizeof( ev ) );
 }}
 
-// --- Offline ISteamNetworking005 old socket table (slots 8-21) ---
-struct OfflineListenSocket
-{{
-	bool active;
-	SNetListenSocket_t handle;
-	uint32 ip;
-	uint16 port;
-}};
-
-struct OfflineConnSocket
-{{
-	bool active;
-	SNetSocket_t handle;
-	CSteamID remoteID;
-	uint32 ip;
-	uint16 port;
-}};
-
-static OfflineListenSocket g_ListenSockets[64];
-static OfflineConnSocket g_ConnSockets[64];
-static uint32 g_NextSocketHandle = 1;
-
-static SNetListenSocket_t NetCreateListenSocket( int, uint32 nIP, uint16 nPort, bool )
-{{
-	for ( int i = 0; i < 64; ++i )
-	{{
-		if ( !g_ListenSockets[i].active )
-		{{
-			g_ListenSockets[i].active = true;
-			g_ListenSockets[i].handle = (SNetListenSocket_t)( g_NextSocketHandle++ );
-			g_ListenSockets[i].ip = nIP ? nIP : 0x7F000001u;
-			g_ListenSockets[i].port = nPort ? nPort : 27015;
-			return g_ListenSockets[i].handle;
-		}}
-	}}
-	return 0;
-}}
-
-static SNetSocket_t NetCreateP2PConnectionSocket( CSteamID steamIDTarget, int, int, bool )
-{{
-	for ( int i = 0; i < 64; ++i )
-	{{
-		if ( !g_ConnSockets[i].active )
-		{{
-			g_ConnSockets[i].active = true;
-			g_ConnSockets[i].handle = (SNetSocket_t)( g_NextSocketHandle++ );
-			g_ConnSockets[i].remoteID = steamIDTarget;
-			g_ConnSockets[i].ip = 0x7F000001u;
-			g_ConnSockets[i].port = 0;
-			return g_ConnSockets[i].handle;
-		}}
-	}}
-	return 0;
-}}
-
-static SNetSocket_t NetCreateConnectionSocket( uint32 nIP, uint16 nPort, int )
-{{
-	for ( int i = 0; i < 64; ++i )
-	{{
-		if ( !g_ConnSockets[i].active )
-		{{
-			g_ConnSockets[i].active = true;
-			g_ConnSockets[i].handle = (SNetSocket_t)( g_NextSocketHandle++ );
-			g_ConnSockets[i].remoteID = CSteamID();
-			g_ConnSockets[i].ip = nIP;
-			g_ConnSockets[i].port = nPort;
-			return g_ConnSockets[i].handle;
-		}}
-	}}
-	return 0;
-}}
-
-static bool NetDestroySocket( SNetSocket_t hSocket )
-{{
-	for ( int i = 0; i < 64; ++i )
-	{{
-		if ( g_ConnSockets[i].active && g_ConnSockets[i].handle == hSocket )
-		{{
-			g_ConnSockets[i].active = false;
-			return true;
-		}}
-	}}
-	return false;
-}}
-
-static bool NetDestroyListenSocket( SNetListenSocket_t hSocket )
-{{
-	for ( int i = 0; i < 64; ++i )
-	{{
-		if ( g_ListenSockets[i].active && g_ListenSockets[i].handle == hSocket )
-		{{
-			g_ListenSockets[i].active = false;
-			return true;
-		}}
-	}}
-	return false;
-}}
-
-static bool NetGetSocketInfo( SNetSocket_t hSocket, CSteamID *pSteamIDRemote, int *peSocketStatus, uint32 *punIPRemote, uint16 *punPortRemote )
-{{
-	for ( int i = 0; i < 64; ++i )
-	{{
-		if ( g_ConnSockets[i].active && g_ConnSockets[i].handle == hSocket )
-		{{
-			if ( pSteamIDRemote ) *pSteamIDRemote = g_ConnSockets[i].remoteID;
-			if ( peSocketStatus ) *peSocketStatus = k_ESNetSocketStateConnected;
-			if ( punIPRemote ) *punIPRemote = g_ConnSockets[i].ip;
-			if ( punPortRemote ) *punPortRemote = g_ConnSockets[i].port;
-			return true;
-		}}
-	}}
-	return false;
-}}
-
-static bool NetGetListenSocketInfo( SNetListenSocket_t hListenSocket, uint32 *pnIP, uint16 *pnPort )
-{{
-	for ( int i = 0; i < 64; ++i )
-	{{
-		if ( g_ListenSockets[i].active && g_ListenSockets[i].handle == hListenSocket )
-		{{
-			if ( pnIP ) *pnIP = g_ListenSockets[i].ip;
-			if ( pnPort ) *pnPort = g_ListenSockets[i].port;
-			return true;
-		}}
-	}}
-	return false;
-}}
-
-static ESNetSocketConnectionType NetGetSocketConnectionType( SNetSocket_t hSocket )
-{{
-	for ( int i = 0; i < 64; ++i )
-	{{
-		if ( g_ConnSockets[i].active && g_ConnSockets[i].handle == hSocket )
-			return k_ESNetSocketConnectionTypeUDP;
-	}}
-	return k_ESNetSocketConnectionTypeNotConnected;
-}}
+#include "steam_networking_l4d2.h"
 
 {fwd}
 
