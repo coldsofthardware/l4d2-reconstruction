@@ -616,6 +616,38 @@ JOBS=8 python3 /mnt/c/Users/Administrator/repos/l4d2-reconstruction/replacements
 
 *(Non-fatal observation for later rendering work: `Couldn't load vertex shader vertexlit_and_unlit_generic_vs20` / `vertexlit_and_unlit_generic_ps20b` was logged before `matchmaking.so` load; did not halt boot.)*
 
+---
+
+## 17. Linux Game Modules (`matchmaking.so`, `client.so`, `server.so`) & 18-Binary Stack Boot to Steam Gate
+
+### Build Script & Artifacts (`replacements/linux/build_game3_linux.py`)
+
+Compiled and linked all three 32-bit Linux game modules (`JOBS=8`) from the 2013 L4D2 source tree against our source-built `libtier0.so` / `libvstdlib.so` and temporary validation-only 2013 `libsteam_api.so`:
+
+| Artifact (`left4dead2/bin/`) | Source TUs (+ source-built static libs) | Size (bytes) | SHA-256 | `ldd -r` Unresolved |
+|---|---|---|---|---|
+| `matchmaking.so` | 6 `matchmaking` + 32 `matchmakingbase` | `7,136,456` | `a75db0b359aff332df9af0d19f129058ac12efebc1f65a83bfe3a886d999c260` | **0** |
+| `client.so` | 687 `client` + 3 `raytrace` + 1 `videocfg` (+ engine `vgui_controls`, `matsys_controls`) | `27,094,340` | `6e4bb91c3d284987dd58ee2800066a2289031cb73cd40a5597cc920c11f8bcb4` | **0** |
+| `server.so` | 815 `server` + 5 `responselib` (+ engine `vgui_controls`) | `26,045,508` | `73d9c03b7ef6b6c28c57a896e22ece965bdfa004c995e694e2c1769c69b9e00c` | **0** |
+
+### Minimal Focused Overlays & Generated Dependencies
+
+- `overlay/game/client/clientmode_shared.cpp`: 1-line GCC 13 pointer-vs-zero fix (`GetLocalTeam() > 0` -> `GetLocalTeam() != NULL`).
+- `overlay/public/crtmemdebug.cpp`: 3-line no-op `void InitCRTMemDebug(void) {}` for the Win32-only CRT debug heap helper omitted from the leak tree.
+- `overlay/game/server/ai_stubs.cpp`: 1-line addition (`CAI_ClassScheduleIdSpace CAI_BaseNPC::gm_ClassScheduleIdSpace( true );`) matching Valve's existing GCC stub file for unused HL2 AI references.
+- Generated VScript headers (`spawn_helper_nut.h`, `vscript_server_nut.h`, `director_tuning_base_script_nut.h`): already present in the leak tree under `game/server/Release_left4dead2/` (matching `$(IntDir)` in `server_base.vpc`).
+- Temporary local 2013 `.a` archives linked (not committed, all source-present in `left-4-dead-2`, replacement pending): `gcsdk.a`, `bitmap.a`, `bonesetup.a`, `choreoobjects.a`, `dmxloader.a`, `mathlib.a`, `particles.a`, `particles_server.a`, `tier1.a`, `tier2.a`, `tier3.a`, `vtf.a`.
+
+### 18-Binary Source-Built Stack Boot (`replacements/linux/test_stack18_linux.sh`, WSL2/Xvfb/Mesa `llvmpipe`)
+
+- **All 18 source-built binaries** (`bin/`: `libtier0`, `libvstdlib`, `libtogl`, `launcher`, `shaderapidx9`, `filesystem_stdio`, `materialsystem`, `stdshader_dx9`, `engine`, `inputsystem`, `studiorender`, `vgui2`, `vguimatsurface`, `soundemittersystem`, `gameui`; `left4dead2/bin/`: `matchmaking`, `client`, `server`) passed `ldd -r` with **0 unresolved symbols**.
+- **Farthest stage reached (zero crashes, matches retail Steam validation ceiling):**
+  - `LauncherMain` -> `filesystem_stdio.so` (VPKs mounted) -> SDL2/X11 + 32 GL probes -> `engine.so` -> `materialsystem.so` -> `stdshader_dx9.so` -> all 6 support modules -> `IDirect3DDevice9::Create` (`640x480`, `D3DFMT: 21`, `MultisampleType: 2`) -> `SetupStartupGraphic()` & `DrawStartupGraphic()` -> **`matchmaking.so` loaded** -> **`client.so` loaded** -> **`server.so` loaded (`Game.so loaded for "Left 4 Dead 2"`)** -> `Host_Init()` -> `SV_InitGameDLL()`.
+- **Exact next blocker (Steam gate only — no remaining ABI/graphics/filesystem/game-module blockers):**
+  - `SV_InitGameDLL()` calls `Error("Steam is not running. You must start Steam in order to play this game.\n")` -> `Sys_MessageBox` (confirmed via GDB on frame `#9` / `#14`), because the temporary validation-only 2013 `libsteam_api.so` cannot connect to a running Steam client in this headless environment.
+  - Next milestone: build the Linux 32-bit offline `libsteam_api.so` replacement (mirroring the Windows `steam_api_stub` reconstruction) to pass `SteamAPI_Init()` / `SV_InitGameDLL()` and boot into `c1m1_hotel`.
+
+
 
 
 
