@@ -781,6 +781,41 @@ Audited all recurring warnings/errors from `left4dead2/console.log` and unbuffer
 - **Only 1 real post-boot functional issue identified:** 2013 `server.so` lacks the 4 post-2013 `CDirector` VScript methods (`GetMapName`, `GetGameModeBase`, `GetSurvivorSet`, `IsL4D1Campaign`) expected by retail 2021 `mapspawn.nuc`.
 - **All other prioritized warnings** (`linux_fonts`, `dev/bloomadd`, `shadow_ps20b`, debug shaders, `preloadtexture`, headless ALSA fallback, joystick count) are **cosmetic/log noise or headless-WSL2 environment artifacts**, not rendering/audio/input blockers.
 
+---
+
+## 23. `CDirector` VScript Compatibility (`GetGameModeBase`, `GetMapName`, `GetSurvivorSet`, `IsL4D1Campaign`)
+
+### Proven Signatures & Source Implementation
+
+- Confirmed in retail 2021 `server.so` that all four methods live on `CDirector` (`BEGIN_SCRIPTDESC_ROOT( CDirector, "The director" )`) immediately between `GetGameMode` and `IsSinglePlayerGame`, and all four map directly to existing 2013 server helpers:
+  - `const char *CDirector::GetGameModeBase()` — already existed at `game/server/terror/director.h:348` / `director.cpp:933`; exposed via `DEFINE_SCRIPTFUNC`.
+  - `const char *CDirector::GetMapName()` — returns `STRING( gpGlobals->mapname )`.
+  - `int CDirector::GetSurvivorSet()` — delegates to `CTerrorGameRules::GetSurvivorSet()` (`1` = L4D1, `2` = L4D2).
+  - `bool CDirector::IsL4D1Campaign()` — delegates to `CTerrorGameRules::IsL4D1Campaign()`.
+- Added narrow overlays `overlay/game/server/terror/director.h` and `overlay/game/server/terror/director.cpp` (non-virtual methods; zero layout/vtable change) and added `-I{OVERLAY_ROOT}/game/server/terror` ahead of `{SRC_ROOT}/game/server/terror` in `replacements/linux/build_game3_linux.py`.
+- Rebuilt `/var/tmp/l4d2-linux-game3/server.so`:
+  - **Size:** `26,045,908 B`
+  - **SHA-256:** `286e13136c60443e9aa4ed9b3b1285a29de8b3ea0f899ca22bcfc6ab298c3e7f`
+  - **`ldd -r` unresolved symbols:** **0**
+
+### `+map c1m1_hotel` Verification Evidence
+
+- **`mapspawn.nuc` line-33 `GetMapName` abort eliminated:**
+  ```text
+  VSCRIPT: Running mapspawn.nut
+  CSpeechScriptBridge initializing...
+  	HSCRIPT loaded successfully
+  Initializing Director's script
+  ```
+- **Next VScript incompatibility exposed (stopped here per scope):** Once `mapspawn.nuc` completed and registered `anv_mapfixes.nuc`'s `OnGameEvent_player_connect_full` handler, player connect hit:
+  ```text
+  AN ERROR HAS OCCURED [the index 'HasPlayerControlledZombies' does not exist]
+  *FUNCTION [unknown()] .../left4dead2/scripts/vscripts/anv_mapfixes.nuc line [95]
+  *FUNCTION [OnGameEvent_player_connect_full()] .../left4dead2/scripts/vscripts/anv_mapfixes.nuc line [44]
+  ```
+  (`HasPlayerControlledZombies` is the next post-2013 `CDirector` VScript method expected by 2020 Last Stand `anv_mapfixes.nuc`.)
+
+
 
 
 

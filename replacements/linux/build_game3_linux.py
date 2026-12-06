@@ -331,6 +331,7 @@ def build_server():
         f"-I{SRC_ROOT}/game/server/nextbot",
         f"-I{SRC_ROOT}/game/server/nextbot/player",
         f"-I{SRC_ROOT}/game/server/nextbot/path",
+        f"-I{OVERLAY_ROOT}/game/server/terror",
         f"-I{SRC_ROOT}/game/server/terror",
         f"-I{SRC_ROOT}/game/shared/terror",
         f"-I{SRC_ROOT}/game/shared/cstrike/control",
