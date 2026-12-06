@@ -89,7 +89,7 @@ struct TOGL_CLASS IUnknown
 		#endif
 	};
 		
-	ULONG __stdcall	Release( int which=0, char *comment = NULL )
+	ULONG TOGLMETHODCALLTYPE	Release( int which=0, char *comment = NULL )
 	{
 		Assert( which >= 0 );
 		Assert( which < 2 );

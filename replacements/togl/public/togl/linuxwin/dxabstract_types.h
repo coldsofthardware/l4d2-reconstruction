@@ -72,8 +72,11 @@ class CGLMFBO;
 	#define TOGL_GLOBAL		DLL_GLOBAL_IMPORT
 #endif
 
-#define TOGLMETHODCALLTYPE       __stdcall
-//#define TOGLMETHODCALLTYPE
+#ifdef TOGL_RETAIL_CDECL
+	#define TOGLMETHODCALLTYPE
+#else
+	#define TOGLMETHODCALLTYPE       __stdcall
+#endif
 
 #define DXABSTRACT_BREAK_ON_ERROR() DebuggerBreak()
 

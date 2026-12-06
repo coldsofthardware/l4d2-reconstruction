@@ -189,12 +189,37 @@ Compiled against **L4D2's unmodified `public/togl/` headers** (not `replacements
 | `IDirect3D9::CreateDevice` (320×240 `A8R8G8B8` + `D24S8`) + `IDirect3DDevice9::Clear` | PASS (`hr=0x0` for both, `GLMContext` + FBO + RT created) | `SIGTRAP` (debug-assert trap inside unstripped reference binary under minimal mock `ILauncherMgr` without `g_pFullFileSystem`) |
 | `ClearOpenGLEntryPoints` + SDL teardown | PASS (`ALL HARNESS CHECKS PASSED`) | Stopped at `CreateDevice` `SIGTRAP` |
 
-### 7.3 Retail Linux Runtime Availability Check
+### 7.3 Retail Linux Runtime Substitution (`depot_554`, `replacements/togl/test_retail_linux.sh`)
 
-Checked both Windows and WSL filesystems:
+#### Depot Identification & Scratch Assembly
 
-- **Present locally:** `steamcmd/steamapps/content/app_550/depot_551` (shared game content/VPKs + Linux SDL2/FreeType/HarfBuzz/steamclient support libs) and `depot_552` (Windows client binaries).
-- **Missing locally:** AppID `550` **Linux client binary depot (`depot_553`)** — specifically `hl2_linux`/`left4dead2_linux`, `bin/launcher.so`, `bin/shaderapidx9.so`, `bin/engine.so`, `bin/materialsystem.so`, `left4dead2/bin/client.so`, and `left4dead2/bin/server.so`.
-- **Blocker for Layer 2 (retail-runtime substitution):** Retail Linux client boot/menu/map validation cannot run locally until Linux `depot_553` is downloaded via SteamCMD (or Linux client binaries are built from source). Full runtime parity is therefore **not** claimed yet.
+Querying `steamcmd +app_info_print 550` corrected an earlier depot assumption:
+
+| Depot | Platform (`oslist`) | Manifest ID | Contents |
+|---|---|---|---|
+| `551` | shared | *(present locally)* | Shared VPKs/assets + Linux `libSDL2-2.0.so.0` |
+| `552` | `windows` | *(present locally)* | Windows client binaries |
+| `553` | `macos` | `7156914421218846636` | macOS `.dylib` binaries (`libtogl.dylib`, etc.) — **not Linux** |
+| `554` | `linux` | `6727840828467256899` | Linux 32-bit ELF binaries (`hl2_linux`, `bin/launcher.so`, `bin/engine.so`, `bin/shaderapidx9.so`, `bin/libtogl.so`, `left4dead2/bin/client.so`, `server.so`) |
+
+- **Retail `depot_554/bin/libtogl.so`:** `sha256: 9065b3ef33b79f1e0223f952ce1cd6dd59c106ccdc5d43db679c410526a2cb6a` (newer 2021 retail build: **226** `.dynsym` exports vs 2013's **283**; **220/226** common with our replacement; the 6 missing are inline `IDirect3DResource9` dtors/vtable + `_init`/`_fini`).
+- **WSL2 Ubuntu 24.04 runtime prerequisites:** `libopenal1:i386` (required by `engine.so`), `libfreetype6:i386`, and `libfontconfig1:i386` (required by `vguimatsurface.so`; `depot_551/bin/libfreetype.so.6` links legacy Steam Runtime `libpng12.so.0` and must **not** override system `libfreetype6:i386`). No depot payloads or proprietary binaries are committed.
+
+#### Baseline vs. Replacement Substitution Results
+
+Launched from scratch copy `/var/tmp/l4d2-linux-retail` via `xvfb-run -a -s "-screen 0 640x480x24" ./hl2_linux -game left4dead2 -novid -window -w 640 -h 480 -nosound -insecure -condebug +map c1m1_hotel` under Mesa `llvmpipe` (`LIBGL_ALWAYS_SOFTWARE=1`, `SDL_AUDIODRIVER=dummy`, `SteamAppId=550`):
+
+| Configuration | `bin/libtogl.so` SHA-256 | Outcome & Exact Stage Reached |
+|---|---|---|
+| **Untouched retail baseline** (`depot_554`) | `9065b3ef33b79f1e0223f952ce1cd6dd59c106ccdc5d43db679c410526a2cb6a` | **Boots past D3D9 device creation (no crash):** SDL2 `x11` -> `GetOpenGLEntryPoints` + 32 GL extension probes -> `engine.so` + `vguimatsurface.so` + `Using shader api: shaderapidx9` -> `GL_NVX_gpu_memory_info` + `GL_MAX_SAMPLES_EXT: 4` -> `IDirect3DDevice9::Create: BackBufWidth: 640, BackBufHeight: 480, D3DFMT: 21` -> `GL sampler object usage: ENABLED` -> `CTexture::LoadTextureBitsFromFile` -> waits/logs `[S_API] SteamAPI_Init(): SteamAPI_IsSteamRunning() did not locate a running instance of Steam.` until 30s timeout (`exit 124`). |
+| **Replacement `TOGL_ABI=2013`** (`__stdcall`) | `2baed04533fc8b1d7eb3cba6aec0aa502aaad14747732321a0c588db547dd272` | **Fails earlier than retail (`SIGSEGV` at `0x00000000`):** Passes `GetOpenGLEntryPoints`, `ToGLConnectLibraries`, and `Direct3DCreate9` (non-null), then faults returning from `IDirect3D9::GetAdapterDisplayMode` (`shaderapidx9.so+0x5f101`). Disassembly proves Valve switched retail Linux L4D2 from `__stdcall` (`ret $0xc` in 2013 `libtogl.so`, 130 `ret $imm`) to `__cdecl` (`ret` in 2021 `depot_554/bin/libtogl.so`, 0 `__stdcall` returns). |
+| **Replacement `TOGL_ABI=retail`** (`__cdecl`, `-DTOGL_RETAIL_CDECL=1`) | `6e79363ed8486366f38a8668bdb171e8d202b75f96a090f514841d0e43fc9434` | **Passes `IDirect3D9::CreateDevice` (`hr=0x0`), then fails earlier than retail (`SIGSEGV` in `shaderapidx9.so`):** Passes `GetOpenGLEntryPoints`, `ToGLConnectLibraries`, `Direct3DCreate9`, `GetAdapterDisplayMode`, `GetDeviceCaps`, `Using shader api: shaderapidx9`, `GL_NVX_gpu_memory_info`, `GL_MAX_SAMPLES_EXT: 4`, `SteamAPI_Init()` warning, and `IDirect3D9::CreateDevice` (returns `S_OK = 0x0`). Immediately afterward, 2021 retail `shaderapidx9.so` (`0xda46e2e4`) calls `libc` `memcpy(edx + 0x2db0, edi, 0x200)` with `edx = 0x0` (reading an internal `IDirect3DDevice9` struct field whose offset changed between 2013 ToGL and 2021 retail `depot_554` `shaderapidx9.so`). |
+
+#### Classification & Takeaway
+
+- **Classification:** **Replacement fails earlier than untouched retail** when dropped into 2021 retail `depot_554` `shaderapidx9.so`, for two cleanly isolated 2013-to-2021 ABI drift reasons:
+  1. **Calling convention (`__stdcall` -> `__cdecl`):** Fixed via `TOGL_ABI=retail` (`-DTOGL_RETAIL_CDECL=1` in `replacements/togl/public/togl/linuxwin/dxabstract_types.h` and `dxabstract.h`), which allowed unmodified 2021 `hl2_linux` to pass all the way through `IDirect3D9::CreateDevice` (`S_OK`).
+  2. **Internal `IDirect3DDevice9` struct layout drift (2013 vs. 2021):** 2021 retail `shaderapidx9.so` directly dereferences `IDirect3DDevice9` internal fields at 2021 offsets not matching 2013 `dxabstract.h`.
+- **Implication for reconstruction:** Full drop-in substitution into 2021 retail `shaderapidx9.so` is not required for the Linux reconstruction — compiling Linux `launcher.so` and `shaderapidx9.so` from the L4D2 source tree against `replacements/togl/public/` (using the matching `TOGL_ABI=2013` headers) eliminates both ABI mismatches by construction. Full runtime parity is **not** claimed until Linux `shaderapidx9.so` + `launcher.so` boot with replacement `libtogl.so`.
 
 

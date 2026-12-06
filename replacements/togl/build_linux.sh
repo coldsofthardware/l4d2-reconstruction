@@ -4,9 +4,15 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC_ROOT="${1:-/mnt/c/Users/Administrator/repos/left-4-dead-2}"
 OUT_DIR="${2:-/var/tmp/l4d2-togl-build}"
+TOGL_ABI="${TOGL_ABI:-2013}"
 TOGL_SRC="$SCRIPT_DIR/linuxwin"
 
 mkdir -p "$OUT_DIR/obj"
+
+EXTRA_DEFS=()
+if [ "$TOGL_ABI" = "retail" ]; then
+  EXTRA_DEFS+=(-DTOGL_RETAIL_CDECL=1)
+fi
 
 CXXFLAGS=(
   -m32 -fPIC -O2 -std=gnu++98 -fpermissive -fno-strict-aliasing
@@ -15,6 +21,7 @@ CXXFLAGS=(
   -DLINUX=1 -D_LINUX=1 -DPOSIX=1 -D_POSIX=1 -DGNUC=1 -DCOMPILER_GCC=1
   -DNO_MALLOC_OVERRIDE -D_GLIBCXX_USE_CXX11_ABI=0
   -DDX_TO_GL_ABSTRACTION=1 -DGL_GLEXT_PROTOTYPES=1 -DTOGL_DLL_EXPORT=1 -DUSE_SDL=1 -DGL_ENABLE_INDEX_VERIFICATION=0
+  "${EXTRA_DEFS[@]}"
   -I"$SCRIPT_DIR/public"
   -I"$TOGL_SRC"
   -I"$SRC_ROOT/public"
