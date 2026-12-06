@@ -537,6 +537,58 @@ Auditing every remaining retail `.so` in `depot_554/bin/` and `left4dead2/bin/` 
 - **Game modules (deferred):** `left4dead2/bin/client.so`, `server.so`, `matchmaking.so`.
 - **Already link cleanly (`0` unresolved) against 2013 core:** `datacache.so`, `vphysics.so`, `vscript.so`, `scenefilecache.so`, `shaderapiempty.so`, `vaudio_speex.so`.
 
+---
+
+## 15. Six Engine-Boot Support Modules & 15-Binary Source-Built Stack Boot (`build_support6_linux.py`, `test_stack15_linux.sh`)
+
+Built all six remaining engine-boot support modules (`inputsystem.so`, `studiorender.so`, `vgui2.so`, `vguimatsurface.so`, `soundemittersystem.so`, `gameui.so`) plus source-built static library `vgui_surfacelib` (`6` TUs) from the 2013 L4D2 source tree, coherent with our 9 prior source-built binaries.
+
+### Build Command & Prerequisites
+
+```bash
+# Additional WSL2 Ubuntu 24.04 i386 FOSS -dev packages for vgui2/vguimatsurface:
+apt-get install -y libfreetype-dev:i386 libfontconfig-dev:i386
+
+JOBS=8 python3 /mnt/c/Users/Administrator/repos/l4d2-reconstruction/replacements/linux/build_support6_linux.py
+```
+
+### Artifacts & `ldd -r` Verification (All 0 Unresolved Symbols)
+
+| Artifact (not committed) | Source TUs | Size | SHA-256 | `ldd -r` Unresolved |
+|---|---|---|---|---|
+| `/var/tmp/l4d2-linux-support6/inputsystem.so` | 3 | 563,160 B | `fd917c40224260e6c9981ab4df73dceb62f80e98e9b691d70f3447b6a62e7c73` | **0** |
+| `/var/tmp/l4d2-linux-support6/studiorender.so` | 12 | 1,881,072 B | `07666666363ab213c37c8470b0a036551f0e9d35f60a61b6f1dfb052d763e172` | **0** |
+| `/var/tmp/l4d2-linux-support6/vgui2.so` | 20 (+6 `vgui_surfacelib`) | 1,379,400 B | `403324d53f7b2a88594d7a3b6bc744eee1bf759f0925f65b1c03e754f2fcca65` | **0** |
+| `/var/tmp/l4d2-linux-support6/vguimatsurface.so` | 8 | 4,908,572 B | `c404a92d9a62b4bb1e6c497e900b21e27ef5303c433f2990d024f5ac4e2c8d12` | **0** |
+| `/var/tmp/l4d2-linux-support6/soundemittersystem.so` | 3 | 1,174,884 B | `66b709e9b58df1fcbcb8a1df479645ea9264014cf1fbdf3501e8e439a5fe1ab8` | **0** |
+| `/var/tmp/l4d2-linux-support6/gameui.so` | 107 | 7,355,492 B | `a223ce57f3bd6435fe9b50fec4c59d546e627f3d263998582ae3e9d865af8208` | **0** |
+
+### Focused Source Fixes Applied
+
+- **`overlay/vgui2/vgui_surfacelib/linuxfont.cpp`:** Cast FreeType 2.13 `unsigned int` `bitmap.width`/`bitmap.rows` to `(int)` in `Min(...)`.
+- **`overlay/vguimatsurface/cursor.cpp`:** Added `#include "materialsystem/imaterialsystem.h"` for `CMatRenderContextPtr`.
+- **`replacements/linux/build_support6_linux.py`:** Added `-Igameui/l4d360ui` and `-DBINK_VIDEO=1` (nullable `g_pBIK`, no Bink linked) for `gameui/l4d360ui/l4dbasepanel.cpp`; omitted `ENABLE_CHROMEHTMLWINDOW` in `vguimatsurface.so` (no CEF).
+- **Two graphics/ToGL bring-up fixes isolated during 15-binary boot:**
+  1. **`replacements/togl/linuxwin/dxabstract.cpp`:** Allowed `D3DFMT_D24X8` and `D3DFMT_D16` in `IDirect3D9::CreateDevice` (matching `shaderapidx9`'s `FindNearestSupportedDepthFormat` under Mesa `llvmpipe`; rebuilt `libtogl.so` `sha256: 2c3931671a2af6085d8eebaab8bfef35710e44d29ee43e27eacc7f4ffadd1639`).
+  2. **`overlay/bitmap/imageformat.cpp` + `replacements/togl/build_consumers_linux.sh`:** Enabled `ImageFormatToD3DFormat`/`D3DFormatToImageFormat` on Linux when `DX_TO_GL_ABSTRACTION` is defined and compiled `bitmap/imageformat.cpp` from source into `shaderapidx9.so` (`sha256: 78a6f6d4852c23020cc8e64f2a235a8faab4a4786bedc5eb17db2a86a5087fbe`), fixing the `D3DFMT` enum mismatch (`3` from temporary 2013 `bitmap.a` vs `21` = `D3DFMT_A8R8G8B8` in `replacements/togl/public/`).
+
+### Temporary Local `.a` Archives Used (Not Committed)
+
+- Already built from source: `vgui_surfacelib`, `vgui_controls`, `matsys_controls`, `videocfg`.
+- Temporary source-present `.a` archives (replacement pending): `tier1.a`, `tier2.a`, `tier3.a`, `bitmap.a`, `dmxloader.a`, `mathlib.a`, `vpklib.a`, `vtf.a`.
+- Dynamic FOSS system libs linked: `libSDL2-2.0.so.0`, `libfreetype.so.6`, `libfontconfig.so.1`, `libjpeg.so.8`.
+- Validation-only `libsteam_api.so`: local reference 2013 copy used temporarily during `test_stack15_linux.sh`.
+
+### 15-Binary Boot Result (`replacements/linux/test_stack15_linux.sh` under WSL2/Xvfb/Mesa `llvmpipe`)
+
+- **All 15 binaries passed `ldd -r` with 0 unresolved symbols.**
+- **Farthest stage reached (zero crashes, matches and reaches retail graphics/texture-load stage):**
+  - `LauncherMain` -> `filesystem_stdio.so` -> SDL2/X11 + 32 GL extension probes -> `engine.so` -> `materialsystem.so` -> `stdshader_dx9.so` -> `inputsystem.so` (`Did not detect any valid joysticks.`) -> `studiorender.so` -> `vgui2.so` -> `vguimatsurface.so` -> `soundemittersystem.so` -> `gameui.so` -> **`IDirect3DDevice9::Create: BackBufWidth: 640, BackBufHeight: 480, D3DFMT: 21`** -> **`GL sampler object usage: DISABLED`** -> **`CTexture::LoadTextureBitsFromFile`** -> **`CVideoMode_Common::DrawStartupGraphic` -> `SetupStartupGraphic`**.
+- **Exact next blocker isolated (filesystem/content lookup, NOT crash/ABI/ToGL):**
+  - `CVideoMode_Common::SetupStartupGraphic()` calls `Error("Can't find background image 'materials/console/background01.vtf'")`, which blocks in `CLauncherLoggingListener::Log` -> `SDL_ShowSimpleMessageBox` (`waitpid`) under headless Xvfb.
+  - Likely cause: `filesystem_stdio.so` VPK/search-path mounting of symlinked `depot_551/left4dead2/pak01_dir.vpk` (confirmed VPK v1 `0x55aa1234`) or L4D2 startup-graphic path resolution. Next milestone should diagnose why `filesystem_stdio.so` did not resolve `materials/console/background01.vtf` (and `materials/dev/identitylightwarp.vtf`) from `pak01_dir.vpk`.
+
+
 
 
 

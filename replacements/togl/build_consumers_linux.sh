@@ -108,6 +108,7 @@ build_shaderapidx9() {
     materialsystem/shaderapidx9/vertexshaderdx8.cpp
     materialsystem/shaderapidx9/winutils.cpp
     videocfg/videocfg.cpp
+    bitmap/imageformat.cpp
   )
   local OBJS=()
   for f in "${SRCS[@]}"; do
@@ -133,6 +134,7 @@ build_shaderapidx9() {
 
   echo "Linking $OUT_DIR/shaderapidx9.so ..."
   g++ -m32 -shared -fPIC -mstackrealign \
+    -Wl,--allow-multiple-definition \
     -Wl,--enable-new-dtags -Wl,-z,origin -Wl,-rpath,'$ORIGIN' \
     -o "$OUT_DIR/shaderapidx9.so" \
     "${OBJS[@]}" "$COMPAT_OBJ" \

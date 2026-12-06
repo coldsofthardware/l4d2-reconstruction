@@ -1761,7 +1761,9 @@ HRESULT IDirect3D9::CreateDevice(UINT Adapter,D3DDEVTYPE DeviceType,VD3DHWND hFo
 	//	result = D3DERR_NOTAVAILABLE;
 	//}
 		
-	if ( pPresentationParameters->AutoDepthStencilFormat != D3DFMT_D24S8 )
+	if ( pPresentationParameters->AutoDepthStencilFormat != D3DFMT_D24S8 &&
+	     pPresentationParameters->AutoDepthStencilFormat != D3DFMT_D24X8 &&
+	     pPresentationParameters->AutoDepthStencilFormat != D3DFMT_D16 )
 	{
 		DXABSTRACT_BREAK_ON_ERROR();
 		result = D3DERR_NOTAVAILABLE;
