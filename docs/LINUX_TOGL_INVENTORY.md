@@ -647,6 +647,35 @@ Compiled and linked all three 32-bit Linux game modules (`JOBS=8`) from the 2013
   - `SV_InitGameDLL()` calls `Error("Steam is not running. You must start Steam in order to play this game.\n")` -> `Sys_MessageBox` (confirmed via GDB on frame `#9` / `#14`), because the temporary validation-only 2013 `libsteam_api.so` cannot connect to a running Steam client in this headless environment.
   - Next milestone: build the Linux 32-bit offline `libsteam_api.so` replacement (mirroring the Windows `steam_api_stub` reconstruction) to pass `SteamAPI_Init()` / `SV_InitGameDLL()` and boot into `c1m1_hotel`.
 
+---
+
+## 18. Linux Offline `libsteam_api.so` Replacement & 19-Binary Boot Past Steam Gate
+
+### Design & Portal 2 Comparison
+
+- Our existing `replacements/steam/steam_api_l4d2.cpp` + `steam_networking_l4d2.h` (already validated on Windows) compiles directly against L4D2's exact 2013 `public/steam/isteam*.h` headers, avoiding any interface-version drift from Portal 2's Steam replacement (`coldsofthardware/portal2-reconstruction` `bdd015e`) and guaranteeing matching GCC i386 `CSteamID` return-by-value ABI (`sret`) with all 18 source-built L4D2 Linux modules.
+- Added a clean POSIX/pthread compatibility header `replacements/steam/steam_platform_compat.h` (`CRITICAL_SECTION` -> recursive `pthread_mutex_t`, `GetTickCount` -> `clock_gettime(CLOCK_MONOTONIC)`, `Interlocked*` -> `__sync_*`, POSIX UDP sockets + `pthread_create`, `__attribute__((destructor))` trace flush) while keeping Windows builds unchanged.
+- All 23 Steam symbols imported by our 18 Linux binaries (`SteamAPI_InitSafe`, `SteamAPI_Shutdown`, `SteamAPI_RunCallbacks`, `SteamAPI_IsSteamRunning`, `SteamAPI_RegisterCallback`, `SteamAPI_RegisterCallResult`, `SteamAPI_UseBreakpadCrashHandler`, `SteamClient`, `SteamGameServer_InitSafe`, `g_pSteamClientGameServer`, etc.) are exported.
+
+### Artifact (`replacements/steam/build_linux.sh`)
+
+- **Path:** `/var/tmp/l4d2-linux-steam/libsteam_api.so`
+- **Size:** `263,836 B`
+- **SHA-256:** `dbff2f64abbfa5b0aaec911e8261bdcf21b7aa99a71b632ae0f3cd6e31d8fcd2`
+- **Exported Steam symbols:** `583` (`nm -D --defined-only`)
+- **`ldd -r` unresolved symbols:** **0** (and **0** unresolved across all 19 binaries in `test_stack18_linux.sh` with `USE_REPLACEMENT_STEAM_API=1`)
+
+### 19-Binary Boot Evidence (`USE_REPLACEMENT_STEAM_API=1`, WSL2/Xvfb/Mesa `llvmpipe`)
+
+- **Steam gate PASSED:** Zero `[S_API FAIL]` messages and zero `"Steam is not running"` dialog. `SV_InitGameDLL()` succeeded cleanly.
+- **Runtime Steam trace (`L4D2_STEAM_TRACE=/var/tmp/stack19_steam_trace.log`, 57 unique entries):** Resolved all 15 requested 2013 interfaces:
+  - `SteamUser016`, `SteamFriends013`, `SteamUtils005`, `SteamMatchMaking009`, `SteamMatchMakingServers002`, `STEAMUSERSTATS_INTERFACE_VERSION011`, `STEAMAPPS_INTERFACE_VERSION005`, `SteamNetworking005`, `STEAMREMOTESTORAGE_INTERFACE_VERSION010`, `STEAMSCREENSHOTS_INTERFACE_VERSION002`, `STEAMHTTP_INTERFACE_VERSION002`, `STEAMUNIFIEDMESSAGES_INTERFACE_VERSION001`, `SteamGameCoordinator001`, `SteamGameServer011`, `SteamGameServerStats001`.
+- **Remaining fail-closed surfaces:** Remote Storage cloud/workshop enumeration, HTTP requests, Unified Messages, Game Coordinator, UserStats/Achievements cloud sync, and Steam Matchmaking lobbies remain typed fail-closed offline surfaces (no external Steam backend).
+- **Exact next blocker isolated (leak-tree bug in `engine.so`, past `SV_InitGameDLL()`):**
+  - Boot advanced into `Host_Init()` -> `CEngineVGui::Init()` -> `CEnginePerfTools::InstallPerformanceToolsUI()` -> `CPropFadeUIPanel::CPropFadeUIPanel()` -> `vgui::ComboBox::AddItem()` -> `KeyValues::SetString("text", value=0x1)` (`SIGSEGV`).
+  - Root cause in `engine/perfuipanel.cpp:140`: loop runs `for ( i = 0; i < PERF_TOOL_COUNT; i++ )` over `s_pFadeVisualizeLabel[VISUALIZE_TYPE_COUNT]`, reading out-of-bounds past the static label array (`0x1`) into `ComboBox::AddItem`.
+
+
 
 
 

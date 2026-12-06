@@ -14,16 +14,16 @@
 
 #pragma once
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
+#include "steam_platform_compat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <deque>
 #include <vector>
 
+#ifdef _WIN32
 #pragma comment(lib, "ws2_32.lib")
+#endif
 
 namespace L4D2Net
 {
@@ -62,6 +62,21 @@ struct LogicalSocket
 	std::deque< std::vector<unsigned char> > inbox;
 };
 
+struct RetryItem
+{
+	uint64 peer;
+	SNetSocket_t handle;
+	int vport;
+};
+
+struct CloseInfo
+{
+	uint64 peer;
+	SNetSocket_t dest;
+	SNetSocket_t src;
+	int vport;
+};
+
 struct Transport
 {
 	SOCKET sock;
@@ -70,8 +85,13 @@ struct Transport
 	bool wsaReady;
 	CRITICAL_SECTION lock;
 	bool lockInit;
+#ifdef _WIN32
 	HANDLE recvThread;
 	HANDLE connThread;
+#else
+	pthread_t recvThread;
+	pthread_t connThread;
+#endif
 
 	std::deque<P2PPacket> p2pQueues[k_MaxChannels];
 	std::vector<ListenSocket> listens;
@@ -85,8 +105,13 @@ struct Transport
 		, running( 0 )
 		, wsaReady( false )
 		, lockInit( false )
+#ifdef _WIN32
 		, recvThread( NULL )
 		, connThread( NULL )
+#else
+		, recvThread( 0 )
+		, connThread( 0 )
+#endif
 		, nextListen( 0x80000001u )
 		, nextSocket( 1u )
 	{
@@ -112,7 +137,11 @@ struct Transport
 		DWORD n = GetEnvironmentVariableA( "L4D2_STEAM_PEERS_DIR", out, (DWORD)outSize );
 		if ( n == 0 || n >= outSize )
 		{
+#ifdef _WIN32
 			_snprintf( out, outSize - 1, "steam_fake_network\\peers" );
+#else
+			_snprintf( out, outSize - 1, "steam_fake_network/peers" );
+#endif
 			out[outSize - 1] = 0;
 		}
 	}
@@ -142,8 +171,12 @@ struct Transport
 		char dir[MAX_PATH];
 		char path[MAX_PATH];
 		GetPeersDir( dir, sizeof( dir ) );
-		unsigned __int64 myId = GetLocalSteamID().ConvertToUint64();
-		_snprintf( path, sizeof( path ) - 1, "%s\\%I64u", dir, myId );
+		unsigned long long myId = (unsigned long long)GetLocalSteamID().ConvertToUint64();
+#ifdef _WIN32
+		_snprintf( path, sizeof( path ) - 1, "%s\\%llu", dir, myId );
+#else
+		_snprintf( path, sizeof( path ) - 1, "%s/%llu", dir, myId );
+#endif
 		path[sizeof( path ) - 1] = 0;
 		FILE *f = fopen( path, "w" );
 		if ( f )
@@ -157,7 +190,7 @@ struct Transport
 	{
 		memset( &out, 0, sizeof( out ) );
 		char needle[40];
-		_snprintf( needle, sizeof( needle ) - 1, "%I64u=", (unsigned __int64)peer );
+		_snprintf( needle, sizeof( needle ) - 1, "%llu=", (unsigned long long)peer );
 		needle[sizeof( needle ) - 1] = 0;
 
 		char envBuf[1024];
@@ -187,7 +220,11 @@ struct Transport
 		char dir[MAX_PATH];
 		char path[MAX_PATH];
 		GetPeersDir( dir, sizeof( dir ) );
-		_snprintf( path, sizeof( path ) - 1, "%s\\%I64u", dir, (unsigned __int64)peer );
+#ifdef _WIN32
+		_snprintf( path, sizeof( path ) - 1, "%s\\%llu", dir, (unsigned long long)peer );
+#else
+		_snprintf( path, sizeof( path ) - 1, "%s/%llu", dir, (unsigned long long)peer );
+#endif
 		path[sizeof( path ) - 1] = 0;
 		FILE *f = fopen( path, "r" );
 		if ( !f )
@@ -238,6 +275,7 @@ struct Transport
 			LeaveCriticalSection( &lock );
 			return true;
 		}
+#ifdef _WIN32
 		if ( !wsaReady )
 		{
 			WSADATA wsa;
@@ -248,14 +286,24 @@ struct Transport
 			}
 			wsaReady = true;
 		}
+#else
+		wsaReady = true;
+#endif
 		SOCKET s = socket( AF_INET, SOCK_DGRAM, IPPROTO_UDP );
 		if ( s == INVALID_SOCKET )
 		{
 			LeaveCriticalSection( &lock );
 			return false;
 		}
+#ifdef _WIN32
 		DWORD rcvTimeout = 100;
 		setsockopt( s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&rcvTimeout, sizeof( rcvTimeout ) );
+#else
+		struct timeval rcvTimeout;
+		rcvTimeout.tv_sec = 0;
+		rcvTimeout.tv_usec = 100000;
+		setsockopt( s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&rcvTimeout, sizeof( rcvTimeout ) );
+#endif
 
 		bool bound = false;
 		for ( unsigned short cand = k_BasePort; cand < k_BasePort + 64; ++cand )
@@ -281,7 +329,11 @@ struct Transport
 			addr.sin_port = 0;
 			if ( bind( s, (sockaddr *)&addr, sizeof( addr ) ) == 0 )
 			{
+#ifdef _WIN32
 				int len = sizeof( addr );
+#else
+				socklen_t len = sizeof( addr );
+#endif
 				if ( getsockname( s, (sockaddr *)&addr, &len ) == 0 )
 				{
 					port = ntohs( addr.sin_port );
@@ -299,8 +351,13 @@ struct Transport
 		sock = s;
 		InterlockedExchange( &running, 1 );
 		PublishEndpoint();
+#ifdef _WIN32
 		recvThread = CreateThread( NULL, 0, &Transport::RecvThreadProc, this, 0, NULL );
 		connThread = CreateThread( NULL, 0, &Transport::ConnThreadProc, this, 0, NULL );
+#else
+		pthread_create( &recvThread, NULL, &Transport::RecvThreadProcPosix, this );
+		pthread_create( &connThread, NULL, &Transport::ConnThreadProcPosix, this );
+#endif
 		LeaveCriticalSection( &lock );
 		return true;
 	}
@@ -455,6 +512,11 @@ struct Transport
 			SendSocketFrame( sender, 2, ackDest, ackSource, ackPort );
 	}
 
+#ifndef _WIN32
+	static void *RecvThreadProcPosix( void *param ) { RecvThreadProc( param ); return NULL; }
+	static void *ConnThreadProcPosix( void *param ) { ConnThreadProc( param ); return NULL; }
+#endif
+
 	static DWORD WINAPI RecvThreadProc( LPVOID param )
 	{
 		Transport *self = (Transport *)param;
@@ -462,7 +524,11 @@ struct Transport
 		while ( self->running )
 		{
 			sockaddr_in from;
+#ifdef _WIN32
 			int fromLen = sizeof( from );
+#else
+			socklen_t fromLen = sizeof( from );
+#endif
 			int n = recvfrom( self->sock, (char *)buf, sizeof( buf ), 0, (sockaddr *)&from, &fromLen );
 			if ( n <= 9 )
 				continue;
@@ -492,7 +558,6 @@ struct Transport
 		while ( self->running )
 		{
 			Sleep( 100 );
-			struct RetryItem { uint64 peer; SNetSocket_t handle; int vport; };
 			std::vector<RetryItem> retries;
 			EnterCriticalSection( &self->lock );
 			DWORD now = GetTickCount();
@@ -662,7 +727,6 @@ struct Transport
 	bool DestroyListen( SNetListenSocket_t hListen, bool bNotify )
 	{
 		EnsureLock();
-		struct CloseInfo { uint64 peer; SNetSocket_t dest; SNetSocket_t src; int vport; };
 		std::vector<CloseInfo> closes;
 		bool found = false;
 		EnterCriticalSection( &lock );

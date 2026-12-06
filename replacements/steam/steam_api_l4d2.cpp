@@ -7,9 +7,7 @@
 #define STEAM_API_EXPORTS
 #define VERSION_SAFE_STEAM_API_INTERFACES
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
+#include "steam_platform_compat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -123,12 +121,19 @@ static void SteamTraceFlushSummary()
 	LeaveCriticalSection( &g_TraceLock );
 }
 
+#ifdef _WIN32
 BOOL WINAPI DllMain( HINSTANCE, DWORD reason, LPVOID )
 {
 	if ( reason == DLL_PROCESS_DETACH )
 		SteamTraceFlushSummary();
 	return TRUE;
 }
+#else
+__attribute__((destructor)) static void SteamTraceOnUnload()
+{
+	SteamTraceFlushSummary();
+}
+#endif
 
 static CSteamID GetLocalSteamID()
 {
@@ -136,7 +141,7 @@ static CSteamID GetLocalSteamID()
 	DWORD n = GetEnvironmentVariableA( "L4D2_STEAM_ID", buf, sizeof( buf ) );
 	if ( n > 0 && n < sizeof( buf ) )
 	{
-		unsigned __int64 v = _strtoui64( buf, NULL, 10 );
+		uint64 v = (uint64)_strtoui64( buf, NULL, 10 );
 		if ( v != 0 )
 			return CSteamID( (uint64)v );
 	}

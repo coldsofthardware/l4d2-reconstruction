@@ -19,9 +19,11 @@ MOD_DIR="${MOD_DIR:-/var/tmp/l4d2-linux-modules}"
 ENG_DIR="${ENG_DIR:-/var/tmp/l4d2-linux-engine}"
 SUP6_DIR="${SUP6_DIR:-/var/tmp/l4d2-linux-support6}"
 GAME3_DIR="${GAME3_DIR:-/var/tmp/l4d2-linux-game3}"
+STEAM_DIR="${STEAM_DIR:-/var/tmp/l4d2-linux-steam}"
 SCRATCH="${SCRATCH:-/var/tmp/l4d2-linux-stack18}"
-USE_2013_STEAM_API="${USE_2013_STEAM_API:-1}"
-TIMEOUT_SECS="${TIMEOUT_SECS:-30}"
+USE_REPLACEMENT_STEAM_API="${USE_REPLACEMENT_STEAM_API:-1}"
+USE_2013_STEAM_API="${USE_2013_STEAM_API:-0}"
+TIMEOUT_SECS="${TIMEOUT_SECS:-35}"
 
 rm -rf "$SCRATCH"
 mkdir -p "$SCRATCH/bin" "$SCRATCH/left4dead2/bin"
@@ -83,7 +85,11 @@ cp "$GAME3_DIR/matchmaking.so"      "$SCRATCH/left4dead2/bin/matchmaking.so"
 cp "$GAME3_DIR/client.so"           "$SCRATCH/left4dead2/bin/client.so"
 cp "$GAME3_DIR/server.so"           "$SCRATCH/left4dead2/bin/server.so"
 
-if [ "$USE_2013_STEAM_API" = "1" ]; then
+if [ "$USE_REPLACEMENT_STEAM_API" = "1" ]; then
+  rm -f "$SCRATCH/bin/libsteam_api.so"
+  cp "$STEAM_DIR/libsteam_api.so" "$SCRATCH/bin/libsteam_api.so"
+  echo "Using source-built offline replacement libsteam_api.so (19-binary stack)."
+elif [ "$USE_2013_STEAM_API" = "1" ]; then
   rm -f "$SCRATCH/bin/libsteam_api.so"
   cp "$SRC_ROOT/lib/public/linux32/libsteam_api.so" "$SCRATCH/bin/libsteam_api.so"
   echo "NOTE: Using temporary local 2013 libsteam_api.so for validation only."
