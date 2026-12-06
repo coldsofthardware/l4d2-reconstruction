@@ -135,7 +135,17 @@ DLL_GLOBAL_EXPORT void *VoidFnPtrLookup_GlMgr(const char *fn, bool &okay, const 
 		return NULL;
 
 	// SDL does the right thing, so we never need to use tier0 in this case.
-	retval = (*gGL_GetProcAddressCallback)(NULL, fn, okay, bRequired, fallback);
+	if ( gGL_GetProcAddressCallback != NULL )
+	{
+		retval = (*gGL_GetProcAddressCallback)(NULL, fn, okay, bRequired, fallback);
+	}
+	else
+	{
+		// L4D2's CSDLMgr::CreateHiddenGameWindow constructs CDynamicFunctionOpenGL before GetOpenGLEntryPoints().
+		typedef void *(*SDL_GL_GetProcAddress_t)(const char *);
+		SDL_GL_GetProcAddress_t pfnSDL = (SDL_GL_GetProcAddress_t)dlsym(RTLD_DEFAULT, "SDL_GL_GetProcAddress");
+		retval = pfnSDL ? pfnSDL(fn) : dlsym(RTLD_DEFAULT, fn);
+	}
 	//printf("CDynamicFunctionOpenGL: SDL_GL_GetProcAddress(\"%s\") returned %p\n", fn, retval);
 	if ((retval == NULL) && (fallback != NULL))
 	{

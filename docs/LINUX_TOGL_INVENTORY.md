@@ -251,13 +251,66 @@ TARGET=all bash replacements/togl/build_consumers_linux.sh \
 
 | Artifact | Size | SHA-256 | Key Exports | `libtogl.so` Link | `ldd -r` Unresolved |
 |---|---:|---|---|---|---:|
-| `/var/tmp/l4d2-togl-build/libtogl.so` | 773,648 B | `f186a10af8b36fe3faa31a63b8b2d7883becbbef7c57f7e664c5b5a87e559afc` | `CreateInterface`, `Direct3DCreate9`, `GetOpenGLEntryPoints` (275 total) | *(self)* | **0** |
-| `/var/tmp/l4d2-linux-consumers/launcher.so` | 976,388 B | `d844166714d46dc5b293a8f526a9f84f57ff6edc881965b9ab014d37c54888da` | `CreateInterface`, `LauncherMain` (8 total) | `/var/tmp/l4d2-togl-build/libtogl.so` | **0** |
+| `/var/tmp/l4d2-togl-build/libtogl.so` | 773,648 B | `4f78ffe449eb71776941891b723e13dcdeb156df635c1d7cb4241a1168fe5839` | `CreateInterface`, `Direct3DCreate9`, `GetOpenGLEntryPoints` (275 total) | *(self)* | **0** |
+| `/var/tmp/l4d2-linux-consumers/launcher.so` | 976,388 B | `b714e57908fd08c49b794aad8697c6b08c7a9c9de3c20ecd79657d7d7e821375` | `CreateInterface`, `LauncherMain` (8 total) | `/var/tmp/l4d2-togl-build/libtogl.so` | **0** |
 | `/var/tmp/l4d2-linux-consumers/shaderapidx9.so` | 2,824,232 B | `7d5488f9ab819248c5fc45376aa1c97dd3d715549121fec4a7a2061599781087` | `CreateInterface` (17 total) | `/var/tmp/l4d2-togl-build/libtogl.so` | **0** |
 
 ### Remaining Notes & Next Steps
 
 - Both `launcher.so` and `shaderapidx9.so` currently link the 2013 prebuilt static archives (`tier1.a`, `tier2.a`, `tier3.a`, `bitmap.a`, `mathlib.a`, `libbz2.a`) from `lib/public/linux32/` (triggering benign `DT_TEXTREL` linker warnings from the old non-PIC objects) and `libtier0.so`/`libvstdlib.so`. Compiling those static libs from source will remove `DT_TEXTREL` and `glibc_finite_compat.c`.
-- Runtime boot validation of this paired `libtogl.so` + `launcher.so` + `shaderapidx9.so` triplet (against either retail `depot_554` or source-built Linux `engine.so` / `materialsystem.so`) is the next milestone; runtime parity is not claimed yet.
+
+---
+
+## 9. Paired Triplet Boot Test in Scratch Retail Runtime (`replacements/togl/test_triplet_linux.sh`)
+
+Substituted the coherent source-built triplet (`libtogl.so` + `launcher.so` + `shaderapidx9.so`, `TOGL_ABI=2013`) into a fresh scratch copy of legal retail `depot_554` (`/var/tmp/l4d2-linux-retail-triplet`) and booted `hl2_linux -game left4dead2 -novid -window -w 640 -h 480 -nosound -insecure +map c1m1_hotel` under WSL2 Ubuntu 24.04 + `xvfb-run` + Mesa `llvmpipe` (`LIBGL_ALWAYS_SOFTWARE=1`), side-by-side against an untouched retail baseline (`/var/tmp/l4d2-linux-retail-baseline`).
+
+### Command
+
+```bash
+bash replacements/togl/test_triplet_linux.sh \
+  /var/tmp/l4d2-togl-build/libtogl.so \
+  /var/tmp/l4d2-linux-consumers/launcher.so \
+  /var/tmp/l4d2-linux-consumers/shaderapidx9.so
+```
+
+### Two Triplet Bugs Caught & Fixed During Boot Bring-Up
+
+1. **Missing `-D_DLL_EXT=.so` in `replacements/togl/build_consumers_linux.sh`:** Without `_DLL_EXT=.so`, `launcher.so` tried to load `bin/filesystem_steam_DLL_EXT` and popped up an X11 `SDL_ShowSimpleMessageBox` error inside `CSteamApplication::Create()`. Fixed by adding `-D_DLL_EXT=.so` to `COMMON_CXXFLAGS` and rebuilding `launcher.so` (`b714e579...`).
+2. **Pre-`GetOpenGLEntryPoints` lookup in `replacements/togl/linuxwin/glentrypoints.cpp`:** L4D2's `CSDLMgr::CreateHiddenGameWindow()` constructs a `CDynamicFunctionOpenGL` before `GetOpenGLEntryPoints()` sets `gGL_GetProcAddressCallback`, causing `VoidFnPtrLookup_GlMgr()` to dereference `NULL`. Fixed by falling back to `dlsym(RTLD_DEFAULT, "SDL_GL_GetProcAddress")` / `dlsym(RTLD_DEFAULT, fn)` when `gGL_GetProcAddressCallback == NULL` and rebuilding `libtogl.so` (`4f78ffe4...`).
+
+### Side-by-Side Boot Progress: Untouched Retail vs. Paired Triplet
+
+| Boot Stage | Untouched Retail (`depot_554`) | Paired Source-Built Triplet (`TOGL_ABI=2013`) |
+|---|---|---|
+| `ldd -r` inside scratch `bin/` | 0 unresolved | **0 unresolved** |
+| `hl2_linux` -> `launcher.so` (`LauncherMain`) | PASS (`333c04f4...`) | **PASS** (`b714e579...`) |
+| `CSDLMgr` SDL2 X11 window (`SDL video target is 'x11'`) | PASS | **PASS** |
+| `libtogl.so` `GetOpenGLEntryPoints` + `ToGLConnectLibraries` | PASS (`9065b3ef...`) | **PASS** (`4f78ffe4...`) |
+| `libtogl.so` `Direct3DCreate9` | PASS | **PASS** |
+| Retail `engine.so` load + breakpad + `SteamAPI_Init()` | PASS (logs missing Steam client) | **PASS** (identical Steam log) |
+| Retail `materialsystem.so` -> `shaderapidx9.so` `SetAdapter` | PASS (`e23a0b83...`) | **PASS** (`7d5488f9...`) |
+| `shaderapidx9.so` -> `libtogl.so` `IDirect3D9::GetDeviceCaps` | PASS | **PASS** (zero calling-convention or struct-offset faults!) |
+| `CShaderDeviceMgrBase::ReadDXSupportKeyValues()` | PASS -> `CreateDevice` (`640x480`) -> texture loading -> timeout (`124`) | **SIGABRT (`free(): invalid pointer`)** — 2013 vs. 2021 `libvstdlib.so` `IKeyValuesSystem` vtable shift |
+
+### Exact Blocker Isolated (Retail `libvstdlib.so` ABI Drift)
+
+GDB backtrace and disassembly at `SIGABRT`:
+
+```text
+#7  free () from /lib/i386-linux-gnu/libc.so.6
+#8  operator delete(void*) () from /lib/i386-linux-gnu/libstdc++.so.6
+#9  KeyValues::operator new (iAllocSize=36) at .../tier1/keyvalues.cpp:2731
+      0xda6d2f27 <_ZN9KeyValuesnwEj+23>: call *0x4(%edx)
+#10 CShaderDeviceMgrBase::ReadDXSupportKeyValues() () from bin/shaderapidx9.so
+#11 CShaderDeviceMgrBase::ReadDXSupportLevels(HardwareCaps_t&) () from bin/shaderapidx9.so
+#12 CShaderDeviceMgrDx8::InitAdapterInfo() () from bin/shaderapidx9.so
+#13 CShaderDeviceMgrDx8::SetAdapter(int, int) () from bin/shaderapidx9.so
+#14 materialsystem.so
+```
+
+- **Root cause:** 2021 retail `depot_554` `bin/libvstdlib.so` added `CreateDisposableKeyValuesSystem` (absent in 2013 `lib/public/linux32/libvstdlib.so`), which introduced a virtual destructor on `IKeyValuesSystem` (occupying Itanium C++ ABI vtable slots `+0x0` and `+0x4`) and shifted all `IKeyValuesSystem` methods down by 2 slots (`+0x8`).
+- When 2013 `shaderapidx9.so` (via `tier1.a` `KeyValues::operator new`) calls slot `+0x4` (`AllocKeyValuesMemory` in 2013), it invokes 2021 `CKeyValuesSystem`'s deleting destructor on the static `g_KeyValuesSystem` singleton -> `operator delete(&g_KeyValuesSystem)` -> `free(): invalid pointer`.
+- **Conclusion:** The paired `libtogl.so` + `launcher.so` + `shaderapidx9.so` graphics triplet is **internally coherent** — it cleanly traverses `LauncherMain`, SDL2 X11 context creation, `GetOpenGLEntryPoints`, `ToGLConnectLibraries`, `Direct3DCreate9`, retail `engine.so`/`materialsystem.so` loading, `CShaderDeviceMgrDx8::SetAdapter`, and `IDirect3D9::GetDeviceCaps` without any ToGL/D3D9 ABI fault. The remaining crash is at the 2013-vs-2021 `libvstdlib.so` `IKeyValuesSystem` boundary, confirming that the next Linux reconstruction step is building matching core runtime libraries (`libtier0.so`, `libvstdlib.so`, and then `materialsystem.so` / `engine.so`) from the 2013 source tree rather than mixing 2013 `shaderapidx9.so` with 2021 retail `libvstdlib.so`.
 
 
