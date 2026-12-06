@@ -349,6 +349,18 @@ public:
 	const char *GetMapName();
 	int GetSurvivorSet();
 	bool IsL4D1Campaign();
+	void WarpAllSurvivorsToCheckpoint();
+	void WarpAllSurvivorsToBattlefield();
+	void WarpAllSurvivorsToFinale();
+	bool ScriptAreAllSurvivorsInBattlefield();
+	HSCRIPT ScriptGetClosestCharacterWhoIsIT( HSCRIPT hActor );
+	HSCRIPT ScriptGetClosestSurvivorOrigin( const Vector &origin );
+	HSCRIPT ScriptGetHighestFlowSurvivor();
+	HSCRIPT ScriptGetLowestFlowSurvivor();
+	HSCRIPT ScriptGetRandomSurvivor();
+	void ScriptRegisterForbiddenTarget( HSCRIPT hEntity );
+	void ScriptUnregisterForbiddenTarget( HSCRIPT hEntity );
+	HSCRIPT ScriptGetClosestActivePipeBomb( const Vector &origin );
 	bool IsSinglePlayerGame();
 	bool IsPlayingOnConsole();
 

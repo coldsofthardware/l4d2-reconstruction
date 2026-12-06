@@ -590,6 +590,33 @@ DEFINE_SCRIPTFUNC( GetHoldoutCooldownEndTime, "Get the end time of the cooldown 
 DEFINE_SCRIPTFUNC( SetHoldoutCooldownEndTime, "Set the end time of the cooldown timer" );
 DEFINE_SCRIPTFUNC( ForceNextStage, "Push the ScriptedMode to next stage - i.e. request GNSS be called")
 DEFINE_SCRIPTFUNC( ClearCachedBotQueries, "Mark all cached bot query results as invalid" )
+DEFINE_SCRIPTFUNC( WarpAllSurvivorsToCheckpoint, "Warp all Survivors to the exit checkpoint" )
+DEFINE_SCRIPTFUNC( WarpAllSurvivorsToBattlefield, "Warp all Survivors to the battlefield" )
+DEFINE_SCRIPTFUNC( WarpAllSurvivorsToFinale, "Warp all Survivors to the finale radio" )
+DEFINE_SCRIPTFUNC( AreAllSurvivorsInFinaleArea, "Returns true if all Survivors are in the finale area" )
+DEFINE_SCRIPTFUNC( GetMapNumber, "Return the current map number" )
+DEFINE_SCRIPTFUNC( IsAnySurvivorBypassingTank, "Returns true if any Survivor is bypassing a Tank" )
+DEFINE_SCRIPTFUNC( IsAnySurvivorInExitCheckpoint, "Returns true if any Survivor is in the exit checkpoint" )
+DEFINE_SCRIPTFUNC( IsAnySurvivorInStartArea, "Returns true if any Survivor is in the start area" )
+DEFINE_SCRIPTFUNC( IsFinale, "Returns true if the finale has started" )
+DEFINE_SCRIPTFUNC( IsFinaleEscapeInProgress, "Returns true if the finale escape is in progress" )
+DEFINE_SCRIPTFUNC( IsFinaleVehicleReady, "Returns true if the finale rescue vehicle is ready" )
+DEFINE_SCRIPTFUNC( IsFirstMapInScenario, "Returns true if this is the first map in the scenario" )
+DEFINE_SCRIPTFUNC( IsPlayingIntro, "Returns true if the intro is playing" )
+DEFINE_SCRIPTFUNC( IsSessionStartMap, "Returns true if this is the session start map" )
+DEFINE_SCRIPTFUNC( GetTotalElapsedMissionTime, "Returns total elapsed mission time" )
+DEFINE_SCRIPTFUNC( IsFinaleWon, "Returns true if the finale has been won" )
+DEFINE_SCRIPTFUNC( GetMissionWipes, "Returns the number of mission wipes" )
+DEFINE_SCRIPTFUNC_NAMED( ScriptAreAllSurvivorsInBattlefield, "AreAllSurvivorsInBattlefield", "Returns true if all Survivors are in the battlefield" )
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetClosestCharacterWhoIsIT, "GetClosestCharacterWhoIsIT", "Returns the closest character who is IT" )
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetClosestSurvivorOrigin, "GetClosestSurvivor", "Returns the closest Survivor to the passed origin" )
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetHighestFlowSurvivor, "GetHighestFlowSurvivor", "Returns the Survivor with the highest flow" )
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetLowestFlowSurvivor, "GetLowestFlowSurvivor", "Returns the Survivor with the lowest flow" )
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetRandomSurvivor, "GetRandomSurvivor", "Returns a random Survivor" )
+DEFINE_SCRIPTFUNC( IsLocationFoggedToSurvivors, "Returns true if the location is fogged to Survivors" )
+DEFINE_SCRIPTFUNC_NAMED( ScriptRegisterForbiddenTarget, "RegisterForbiddenTarget", "Register target entity as forbidden" )
+DEFINE_SCRIPTFUNC_NAMED( ScriptUnregisterForbiddenTarget, "UnregisterForbiddenTarget", "Unregister target entity as forbidden" )
+DEFINE_SCRIPTFUNC_NAMED( ScriptGetClosestActivePipeBomb, "GetClosestActivePipeBomb", "Returns the closest active pipe bomb from this origin" )
 DEFINE_SCRIPTFUNC_NAMED( ScriptGetPendingMobCount, "GetPendingMobCount", "Returns tnumber of infected waiting to spawn" );
 DEFINE_SCRIPTFUNC_NAMED( ScriptGetCommonInfectedCount, "GetCommonInfectedCount", "Returns number fo infected currently spawned" );
 DEFINE_SCRIPTFUNC_NAMED( ScriptUserDefinedEvent1, "UserDefinedEvent1", "generic user defined event fired from a squirrel script" );
@@ -923,7 +950,10 @@ CDirector::~CDirector()
 }
 
 
-//--------------------------------------------------------------------------------------------------------
+extern void WarpToCheckpoint( void );
+extern void WarpToBattlefield( void );
+extern void WarpToFinale( void );
+
 const char *CDirector::GetMapName()
 {
 	return STRING( gpGlobals->mapname );
@@ -939,6 +969,85 @@ bool CDirector::IsL4D1Campaign()
 	return CTerrorGameRules::IsL4D1Campaign();
 }
 
+void CDirector::WarpAllSurvivorsToCheckpoint()
+{
+	WarpToCheckpoint();
+}
+
+void CDirector::WarpAllSurvivorsToBattlefield()
+{
+	WarpToBattlefield();
+}
+
+void CDirector::WarpAllSurvivorsToFinale()
+{
+	WarpToFinale();
+}
+
+bool CDirector::ScriptAreAllSurvivorsInBattlefield()
+{
+	return GetScriptedEventManager() ? GetScriptedEventManager()->AreAllSurvivorsInBattlefield() : false;
+}
+
+HSCRIPT CDirector::ScriptGetClosestCharacterWhoIsIT( HSCRIPT hActor )
+{
+	CBaseEntity *pEnt = ToEnt( hActor );
+	CBaseCombatCharacter *pChar = pEnt ? pEnt->MyCombatCharacterPointer() : NULL;
+	if ( !pChar || !GetTacticalServices() )
+		return NULL;
+	return ToHScript( GetTacticalServices()->GetClosestCharacterWhoIsIT( pChar ) );
+}
+
+HSCRIPT CDirector::ScriptGetClosestSurvivorOrigin( const Vector &origin )
+{
+	if ( !GetTacticalServices() )
+		return NULL;
+	return ToHScript( GetTacticalServices()->GetClosestSurvivor( origin ) );
+}
+
+HSCRIPT CDirector::ScriptGetHighestFlowSurvivor()
+{
+	if ( !GetTacticalServices() )
+		return NULL;
+	return ToHScript( GetTacticalServices()->GetHighestFlowSurvivor() );
+}
+
+HSCRIPT CDirector::ScriptGetLowestFlowSurvivor()
+{
+	if ( !GetTacticalServices() )
+		return NULL;
+	return ToHScript( GetTacticalServices()->GetLowestFlowSurvivor() );
+}
+
+HSCRIPT CDirector::ScriptGetRandomSurvivor()
+{
+	if ( !GetTacticalServices() )
+		return NULL;
+	return ToHScript( GetTacticalServices()->GetRandomSurvivor() );
+}
+
+void CDirector::ScriptRegisterForbiddenTarget( HSCRIPT hEntity )
+{
+	if ( CBaseEntity *pEnt = ToEnt( hEntity ) )
+	{
+		RegisterForbiddenTarget( pEnt );
+	}
+}
+
+void CDirector::ScriptUnregisterForbiddenTarget( HSCRIPT hEntity )
+{
+	if ( CBaseEntity *pEnt = ToEnt( hEntity ) )
+	{
+		UnregisterForbiddenTarget( pEnt );
+	}
+}
+
+HSCRIPT CDirector::ScriptGetClosestActivePipeBomb( const Vector &origin )
+{
+	return ToHScript( GetClosestActivePipeBomb( origin ) );
+}
+
+//--------------------------------------------------------------------------------------------------------
 const char *CDirector::GetGameMode()
 {
 	extern ConVar mp_gamemode;

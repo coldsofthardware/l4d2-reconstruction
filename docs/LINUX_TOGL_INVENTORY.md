@@ -815,6 +815,70 @@ Audited all recurring warnings/errors from `left4dead2/console.log` and unbuffer
   ```
   (`HasPlayerControlledZombies` is the next post-2013 `CDirector` VScript method expected by 2020 Last Stand `anv_mapfixes.nuc`.)
 
+---
+
+## 24. Full `CDirector` VScript Parity Inventory & `anv_mapfixes.nuc` Verification
+
+### Retail 2021 vs 2013 Source `CDirector` Diff (54 Retail Bindings: 23 Present in 2013, 31 Added)
+
+Extracting the complete `BEGIN_SCRIPTDESC_ROOT( CDirector, "The director" )` string block from retail 2021 `server.so` (`0xccd1f1`) identified **31** post-2013 `CDirector` bindings absent from 2013 `game/server/terror/director.cpp`, plus **1** global VScript function (`HasPlayerControlledZombies`, `0xd3dba2` in retail `server.so`, NOT a `CDirector` method) required by `anv_mapfixes.nuc:95`. Every one of the 32 maps directly to existing 2013 server C++ helpers:
+
+| # | Script Name (Retail 2021) | Scope / Neighbors | Signature / Return Type | 2013 Source Backing & Status |
+|---|---|---|---|---|
+| 1 | `GetGameModeBase` | `CDirector` (after `GetGameMode`) | `const char *()` | Existing `CDirector::GetGameModeBase()` (`director.cpp:933`) — **implemented** |
+| 2 | `GetMapName` | `CDirector` (after `GetGameModeBase`) | `const char *()` | `STRING( gpGlobals->mapname )` — **implemented** |
+| 3 | `GetSurvivorSet` | `CDirector` (after `GetMapName`) | `int()` | `CTerrorGameRules::GetSurvivorSet()` — **implemented** |
+| 4 | `IsL4D1Campaign` | `CDirector` (after `GetSurvivorSet`) | `bool()` | `CTerrorGameRules::IsL4D1Campaign()` — **implemented** |
+| 5 | `WarpAllSurvivorsToCheckpoint` | `CDirector` (after `ClearCachedBotQueries`) | `void()` | `WarpToCheckpoint()` (`playerrespawn.cpp:132`) — **implemented** |
+| 6 | `WarpAllSurvivorsToBattlefield` | `CDirector` (after #5) | `void()` | `WarpToBattlefield()` (`playerrespawn.cpp:110`) — **implemented** |
+| 7 | `WarpAllSurvivorsToFinale` | `CDirector` (after #6) | `void()` | `WarpToFinale()` (`playerrespawn.cpp:92`) — **implemented** |
+| 8 | `AreAllSurvivorsInFinaleArea` | `CDirector` (after #7) | `bool()` | Existing `CDirector::AreAllSurvivorsInFinaleArea()` — **implemented** |
+| 9 | `GetMapNumber` | `CDirector` (after #8) | `int()` | Existing `CDirector::GetMapNumber()` — **implemented** |
+| 10 | `IsAnySurvivorBypassingTank` | `CDirector` (after #9) | `bool()` | Existing `CDirector::IsAnySurvivorBypassingTank()` — **implemented** |
+| 11 | `IsAnySurvivorInExitCheckpoint` | `CDirector` (after #10) | `bool()` | Existing `CDirector::IsAnySurvivorInExitCheckpoint()` — **implemented** |
+| 12 | `IsAnySurvivorInStartArea` | `CDirector` (after #11) | `bool()` | Existing `CDirector::IsAnySurvivorInStartArea()` — **implemented** |
+| 13 | `IsFinale` | `CDirector` (after #12) | `bool()` | Existing `CDirector::IsFinale()` — **implemented** |
+| 14 | `IsFinaleEscapeInProgress` | `CDirector` (after #13) | `bool()` | Existing `CDirector::IsFinaleEscapeInProgress()` — **implemented** |
+| 15 | `IsFinaleVehicleReady` | `CDirector` (after #14) | `bool()` | Existing `CDirector::IsFinaleVehicleReady()` — **implemented** |
+| 16 | `IsFirstMapInScenario` | `CDirector` (after #15) | `bool()` | Existing `CDirector::IsFirstMapInScenario()` — **implemented** |
+| 17 | `IsPlayingIntro` | `CDirector` (after #16) | `bool()` | Existing `CDirector::IsPlayingIntro()` — **implemented** |
+| 18 | `IsSessionStartMap` | `CDirector` (after #17) | `bool()` | Existing `CDirector::IsSessionStartMap()` — **implemented** |
+| 19 | `GetTotalElapsedMissionTime` | `CDirector` (after #18) | `int()` | Existing `CDirector::GetTotalElapsedMissionTime()` — **implemented** |
+| 20 | `IsFinaleWon` | `CDirector` (after #19) | `bool()` | Existing `CDirector::IsFinaleWon()` — **implemented** |
+| 21 | `GetMissionWipes` | `CDirector` (after #20) | `int()` | Existing `CDirector::GetMissionWipes()` — **implemented** |
+| 22 | `AreAllSurvivorsInBattlefield` | `CDirector` (after #21) | `bool()` | `GetScriptedEventManager()->AreAllSurvivorsInBattlefield()` — **implemented** |
+| 23 | `GetClosestCharacterWhoIsIT` | `CDirector` (after #22) | `HSCRIPT( HSCRIPT )` | `GetTacticalServices()->GetClosestCharacterWhoIsIT( pChar )` — **implemented** |
+| 24 | `GetClosestSurvivor` | `CDirector` (after #23) | `HSCRIPT( const Vector & )` | `GetTacticalServices()->GetClosestSurvivor( origin )` — **implemented** |
+| 25 | `GetHighestFlowSurvivor` | `CDirector` (after #24) | `HSCRIPT()` | `GetTacticalServices()->GetHighestFlowSurvivor()` — **implemented** |
+| 26 | `GetLowestFlowSurvivor` | `CDirector` (after #25) | `HSCRIPT()` | `GetTacticalServices()->GetLowestFlowSurvivor()` — **implemented** |
+| 27 | `GetRandomSurvivor` | `CDirector` (after #26) | `HSCRIPT()` | `GetTacticalServices()->GetRandomSurvivor()` — **implemented** |
+| 28 | `IsLocationFoggedToSurvivors` | `CDirector` (after #27) | `bool( const Vector & )` | Existing `CDirector::IsLocationFoggedToSurvivors()` — **implemented** |
+| 29 | `RegisterForbiddenTarget` | `CDirector` (after #28) | `void( HSCRIPT )` | `CDirector::RegisterForbiddenTarget( ToEnt( h ) )` — **implemented** |
+| 30 | `UnregisterForbiddenTarget` | `CDirector` (after #29) | `void( HSCRIPT )` | `CDirector::UnregisterForbiddenTarget( ToEnt( h ) )` — **implemented** |
+| 31 | `GetClosestActivePipeBomb` | `CDirector` (after #30) | `HSCRIPT( const Vector & )` | `ToHScript( GetClosestActivePipeBomb( origin ) )` — **implemented** |
+| +1 | `HasPlayerControlledZombies` | Global (`vscript_server.cpp`, next to `Script_IsSoundPrecached`) | `bool()` | `CTerrorGameRules::HasPlayerControlledZombies()` — **implemented** |
+
+### Rebuilt Artifact & `+map c1m1_hotel` Validation
+
+- **Source overlays:** `overlay/game/server/terror/director.h`, `overlay/game/server/terror/director.cpp`, and `overlay/game/server/vscript_server.cpp`.
+- **Rebuilt `/var/tmp/l4d2-linux-game3/server.so`:**
+  - **Size:** `26,055,492 B`
+  - **SHA-256:** `3bb9cfe590e248f9259395d93d54a816abb1c96f2abfc2d218623270d01f4861`
+  - **`ldd -r` unresolved symbols:** **0**
+- **`+map c1m1_hotel` (100s run under 20-binary stack, `LC_ALL=en_US.UTF-8`):**
+  - **ZERO `AN ERROR HAS OCCURED` VScript errors across the entire boot.**
+  - `mapspawn.nut` completed (`HSCRIPT loaded successfully` -> `Initializing Director's script`).
+  - `anv_mapfixes.nuc` (`OnGameEvent_player_connect_full`) completed past line 95 and printed:
+    ```text
+    Anniversary Map Fixes: Restart with Launch Option -dev to reveal verbose entity debug dumps.
+    Anniversary Demo Mode: Run "script_execute z_developer_showupdate" >> "script ShowUpdate()".
+    NextBot tickrate changed from 0 (0.000ms) to 3 (0.100ms)
+    Initiating Reserved Wanderers
+    Survivor unpaused the game
+    ```
+- **Remaining non-Director VScript gap (not yet needed on `c1m1_hotel`):** Retail 2021 `vscript_server.cpp` also added ~25 other post-2013 global/entity/NetProps script helpers (`Script_ClientPrint`, `ScriptEmitAmbientSoundOn`, `Script_ScreenShake`, `Script_ScreenFade`, `Script_PrecacheModel`, `Script_IsDedicatedServer`, `NetProps`, etc.) that were not triggered by `c1m1_hotel` boot but may be needed by other maps, mutations, or Workshop scripts.
+
+
 
 
 
