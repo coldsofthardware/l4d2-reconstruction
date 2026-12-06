@@ -313,4 +313,71 @@ GDB backtrace and disassembly at `SIGABRT`:
 - When 2013 `shaderapidx9.so` (via `tier1.a` `KeyValues::operator new`) calls slot `+0x4` (`AllocKeyValuesMemory` in 2013), it invokes 2021 `CKeyValuesSystem`'s deleting destructor on the static `g_KeyValuesSystem` singleton -> `operator delete(&g_KeyValuesSystem)` -> `free(): invalid pointer`.
 - **Conclusion:** The paired `libtogl.so` + `launcher.so` + `shaderapidx9.so` graphics triplet is **internally coherent** — it cleanly traverses `LauncherMain`, SDL2 X11 context creation, `GetOpenGLEntryPoints`, `ToGLConnectLibraries`, `Direct3DCreate9`, retail `engine.so`/`materialsystem.so` loading, `CShaderDeviceMgrDx8::SetAdapter`, and `IDirect3D9::GetDeviceCaps` without any ToGL/D3D9 ABI fault. The remaining crash is at the 2013-vs-2021 `libvstdlib.so` `IKeyValuesSystem` boundary, confirming that the next Linux reconstruction step is building matching core runtime libraries (`libtier0.so`, `libvstdlib.so`, and then `materialsystem.so` / `engine.so`) from the 2013 source tree rather than mixing 2013 `shaderapidx9.so` with 2021 retail `libvstdlib.so`.
 
+---
+
+## 10. Source-Built Core Runtime (`libtier0.so` + `libvstdlib.so`) & 5-Binary Coherence Test (`replacements/linux/`)
+
+Built matching 32-bit Linux `libtier0.so` and `libvstdlib.so` from the L4D2 source tree (`replacements/linux/build_core_linux.sh`) and tested substituting all 5 coherent source-built binaries (`libtier0.so`, `libvstdlib.so`, `libtogl.so`, `launcher.so`, `shaderapidx9.so`) into a scratch copy of retail `depot_554` (`replacements/linux/test_core5_linux.sh`).
+
+### Build & Test Commands
+
+```bash
+# 1. Build 32-bit Linux libtier0.so and libvstdlib.so
+bash replacements/linux/build_core_linux.sh /path/to/left-4-dead-2 /var/tmp/l4d2-linux-core
+
+# 2. Test 5-binary core + graphics set in scratch retail runtime
+bash replacements/linux/test_core5_linux.sh \
+  /var/tmp/l4d2-linux-core/libtier0.so \
+  /var/tmp/l4d2-linux-core/libvstdlib.so \
+  /var/tmp/l4d2-togl-build/libtogl.so \
+  /var/tmp/l4d2-linux-consumers/launcher.so \
+  /var/tmp/l4d2-linux-consumers/shaderapidx9.so
+```
+
+### Minimal Source Fixes Required
+
+1. **`overlay/tier0/cpu_posix.cpp`:** Guarded `#include <sys/sysctl.h>` with `#if defined(OSX) || defined(__FreeBSD__)` (removed in glibc 2.32+; unused on Linux).
+2. **`overlay/tier0/platform_posix.cpp`:** Guarded glibc `<2.34` `__malloc_hook` / `__free_hook` / `__realloc_hook` usage with `#if defined(LINUX) && (!defined(__GLIBC__) || (__GLIBC__ < 2) || (__GLIBC__ == 2 && __GLIBC_MINOR__ < 34))` (hooks removed in glibc 2.34).
+3. **`replacements/linux/build_core_linux.sh`:** Omitted `tier1/pathmatch.cpp` (`--wrap=*` case-insensitive shim unused by retail `libtier0.so` / `engine.so`), added `-I/usr/include/SDL2` for `tier0/assert_dialog.cpp`, and built `libtier0.so` without `-DNO_MALLOC_OVERRIDE` so `g_pMemAlloc` is defined and exported.
+
+### Static Input Provenance & 5-Binary `ldd -r` Results (Artifacts Not Committed)
+
+| Artifact | SHA-256 | Source vs. Local Reference Inputs | `ldd -r` Unresolved |
+|---|---|---|---:|
+| `/var/tmp/l4d2-linux-core/libtier0.so` | `e9b4826fd785805a5e83bbd029c01893007db404591f5286d3cc99c355ff9c10` | **100% source-built** (31 `tier0/*.cpp` TUs; 0 `.a` archives; 0 `DT_TEXTREL`) | **0** |
+| `/var/tmp/l4d2-linux-core/libvstdlib.so` | `0e265914fdc2496c2bb2b2eabaa28401ed0dd88916e04cf90859e5bb44c74114` | 6 `vstdlib/*.cpp` TUs from source + local `lib/public/linux32/tier1.a` (replaceable by source `tier1/*.cpp`) | **0** |
+| `/var/tmp/l4d2-togl-build/libtogl.so` | `4f78ffe449eb71776941891b723e13dcdeb156df635c1d7cb4241a1168fe5839` | **100% source-built** (10 MIT ToGL + 18 `tier1`/`tier2`/`mathlib` TUs) | **0** |
+| `/var/tmp/l4d2-linux-consumers/launcher.so` | `b714e57908fd08c49b794aad8697c6b08c7a9c9de3c20ecd79657d7d7e821375` | 6 `launcher`/`appframework` TUs + local `tier1.a`/`tier2.a`/`tier3.a` | **0** |
+| `/var/tmp/l4d2-linux-consumers/shaderapidx9.so` | `7d5488f9ab819248c5fc45376aa1c97dd3d715549121fec4a7a2061599781087` | 17 `shaderapidx9`/`videocfg` TUs + `glibc_finite_compat.c` + local `bitmap.a`/`mathlib.a`/`tier1.a`/`tier2.a`/`libbz2.a` | **0** |
+
+### Boot-Stage Comparison & Definitive 2013-vs-2021 ABI Boundary
+
+| Configuration | Farthest Stage Reached | Exact Blocker |
+|---|---|---|
+| Untouched retail (`depot_554`) | `IDirect3DDevice9::Create` (`640x480`) -> texture loading -> timeout (`124`) | Missing Steam client (`/root/.steam/sdk32/steamclient.so`) |
+| 3-binary triplet + 2021 retail `libtier0`/`libvstdlib` | `LauncherMain` -> SDL X11 -> `GetOpenGLEntryPoints` -> `Direct3DCreate9` -> retail `engine.so` + `materialsystem.so` -> `SetAdapter` -> `GetDeviceCaps` | `SIGABRT` (`free(): invalid pointer`) in `KeyValues::operator new` calling 2013 `IKeyValuesSystem` slot `+0x4` against 2021 retail `libvstdlib.so` |
+| **5-binary core+graphics** + 2021 retail `filesystem_stdio`/`materialsystem`/`engine` | `hl2_linux` -> `libtier0.so` + `libvstdlib.so` + `libtogl.so` + `launcher.so` (`LauncherMain`) -> `Sys_LoadModule("bin/filesystem_stdio.so")` | **Dynamic-link ABI mismatch against 2021 retail binaries** (see exact symbols below) |
+
+Exact `ldd -r` and runtime `dlopen` evidence on 2021 retail `depot_554` modules against 2013 source-built `libtier0.so` + `libvstdlib.so`:
+
+```text
+# Runtime dlopen failure in launcher.so (via gdb on CLauncherLoggingListener::Log):
+failed to dlopen /var/tmp/l4d2-linux-retail-core5/bin/filesystem_stdio.so
+  error=/var/tmp/l4d2-linux-retail-core5/bin/filesystem_stdio.so: undefined symbol: CreateDisposableKeyValuesSystem
+
+# ldd -r on 2021 retail modules against 2013 source-built libtier0.so + libvstdlib.so:
+filesystem_stdio.so: undefined symbol: CreateDisposableKeyValuesSystem
+materialsystem.so:   undefined symbol: CreateDisposableKeyValuesSystem
+engine.so:           undefined symbol: TelemetrySetLevel
+engine.so:           undefined symbol: TelemetryTick
+engine.so:           undefined symbol: CreateDisposableKeyValuesSystem
+```
+
+### Conclusion & Next Milestone Justification
+
+Both directions of the 2013-vs-2021 ABI split are now proven with hard evidence:
+1. 2013 `shaderapidx9.so` cannot run against 2021 retail `libvstdlib.so` (`IKeyValuesSystem` virtual-destructor vtable shift at `+0x4`).
+2. 2021 retail `filesystem_stdio.so`, `materialsystem.so`, and `engine.so` cannot run against 2013 `libtier0.so` + `libvstdlib.so` (missing `CreateDisposableKeyValuesSystem`, `TelemetrySetLevel`, `TelemetryTick`, plus the inverse `IKeyValuesSystem` vtable layout).
+3. All 5 source-built 2013 Linux binaries (`libtier0.so`, `libvstdlib.so`, `libtogl.so`, `launcher.so`, `shaderapidx9.so`) link cleanly with **0 unresolved symbols**. Rather than adding fragile cross-era ABI shims, the next justified milestone is building the remaining Linux core/engine modules (`filesystem_stdio.so`, `materialsystem.so`, `stdshader_dx9.so`, `engine.so`, etc.) from the matching 2013 L4D2 source tree.
+
 
