@@ -675,6 +675,29 @@ Compiled and linked all three 32-bit Linux game modules (`JOBS=8`) from the 2013
   - Boot advanced into `Host_Init()` -> `CEngineVGui::Init()` -> `CEnginePerfTools::InstallPerformanceToolsUI()` -> `CPropFadeUIPanel::CPropFadeUIPanel()` -> `vgui::ComboBox::AddItem()` -> `KeyValues::SetString("text", value=0x1)` (`SIGSEGV`).
   - Root cause in `engine/perfuipanel.cpp:140`: loop runs `for ( i = 0; i < PERF_TOOL_COUNT; i++ )` over `s_pFadeVisualizeLabel[VISUALIZE_TYPE_COUNT]`, reading out-of-bounds past the static label array (`0x1`) into `ComboBox::AddItem`.
 
+---
+
+## 19. `engine/perfuipanel.cpp` Fix & 19-Binary Boot Through `CEngineVGui::Init()` to `ClientDLL_Init()`
+
+### Fix & Rebuilt `engine.so`
+
+- Confirmed in `engine/perfuipanel.cpp:107-143`: `CPropFadeUIPanel::s_pFadeVisualizeLabel` has size `VISUALIZE_TYPE_COUNT` (`3`: `"No visualization"`, `"Show Fade Distance"`, `"Show Fade Screen Width"`), matching `new ComboBox(this, "VisualizeMode", VISUALIZE_TYPE_COUNT, false)`. Line 140 had a copy-paste typo iterating `i < PERF_TOOL_COUNT` instead of `VISUALIZE_TYPE_COUNT`.
+- Added minimal 1-line overlay `overlay/engine/perfuipanel.cpp` (`PERF_TOOL_COUNT` -> `VISUALIZE_TYPE_COUNT`).
+- Rebuilt `/var/tmp/l4d2-linux-engine/engine.so`:
+  - **Size:** `16,269,012 B`
+  - **SHA-256:** `b1bc7d91f4181bdf6a527d2703b8214ffd40aa083e92c1dee2057fb09eebd10e`
+  - **`ldd -r` unresolved symbols:** **0**
+
+### 19-Binary Boot Evidence (WSL2/Xvfb/Mesa `llvmpipe`, Replacement `libsteam_api.so`)
+
+- **Menu/idle boot (`-game left4dead2 -novid -window -w 640 -h 480 -nosound -insecure -console`) and `+map c1m1_hotel`:**
+  - Zero crashes (`SIGSEGV` eliminated).
+  - Cleanly traversed: `LauncherMain` -> `filesystem_stdio.so` (VPKs mounted) -> SDL2/X11 + 32 GL probes -> `IDirect3DDevice9::Create` (`640x480`, `D3DFMT: 21`, `MultisampleType: 2`) -> `SetupStartupGraphic()` -> `matchmaking.so` -> `client.so` -> `server.so` (`Game.so loaded for "Left 4 Dead 2"`) -> `SV_InitGameDLL()` (Steam gate passed) -> **`CEngineVGui::Init()` passed** (pixel shaders `shadow_ps20b` created via ToGL) -> `Host_Init()` -> `ClientDLL_Init()`.
+- **Exact next blocker isolated (client initialization, NOT crash/Steam/ToGL/ABI):**
+  - `ClientDLL_Init()` calls `Sys_Error("Client.dll Init() in library client failed.")` -> `Sys_MessageBox` (confirmed via GDB frame `#9`/`#12`), blocking headlessly on the X11 dialog.
+  - Cause: `CHLClient::Init(...)` in source-built `client.so` returned `false` (next step: trace which sub-system check inside `CHLClient::Init()` returns `false`).
+
+
 
 
 
