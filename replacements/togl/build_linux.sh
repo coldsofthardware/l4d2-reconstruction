@@ -10,7 +10,7 @@ mkdir -p "$OUT_DIR/obj"
 
 CXXFLAGS=(
   -m32 -fPIC -O2 -std=gnu++98 -fpermissive -fno-strict-aliasing
-  -fvisibility=hidden -msse2 -mfpmath=sse
+  -fvisibility=hidden -msse2 -mfpmath=sse -mstackrealign
   -Wno-invalid-offsetof -Wno-write-strings -Wno-unused-local-typedefs
   -DLINUX=1 -D_LINUX=1 -DPOSIX=1 -D_POSIX=1 -DGNUC=1 -DCOMPILER_GCC=1
   -DNO_MALLOC_OVERRIDE -D_GLIBCXX_USE_CXX11_ABI=0

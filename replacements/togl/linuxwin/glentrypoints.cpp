@@ -135,7 +135,7 @@ void *VoidFnPtrLookup_GlMgr(const char *fn, bool &okay, const bool bRequired, vo
 		return NULL;
 
 	// SDL does the right thing, so we never need to use tier0 in this case.
-	retval = (*gGL_GetProcAddressCallback)(fn, okay, bRequired, fallback);
+	retval = (*gGL_GetProcAddressCallback)(NULL, fn, okay, bRequired, fallback);
 	//printf("CDynamicFunctionOpenGL: SDL_GL_GetProcAddress(\"%s\") returned %p\n", fn, retval);
 	if ((retval == NULL) && (fallback != NULL))
 	{
@@ -339,6 +339,7 @@ static bool CheckOpenGLExtension(const char *ext, const int coremajor, const int
 COpenGLEntryPoints::COpenGLEntryPoints()
 	: m_nTotalGLCycles(0)
 	, m_nTotalGLCalls(0)
+	, m_strLibName(NULL)
 	, m_nOpenGLVersionMajor(GetOpenGLVersionMajor())
 	, m_nOpenGLVersionMinor(GetOpenGLVersionMinor())
 	, m_nOpenGLVersionPatch(GetOpenGLVersionPatch())
@@ -350,6 +351,7 @@ COpenGLEntryPoints::COpenGLEntryPoints()
 #undef GL_FUNC_VOID
 #undef GL_FUNC
 #undef GL_EXT
+	, glDrawBuffers("glDrawBuffers", m_bHave_OpenGL)
 {
 	// Locally cache the copy of the GL device strings, to avoid needing to call these glGet's (which can be extremely slow) more than once.
 	const char *pszString = ( const char * )glGetString(GL_VENDOR);
@@ -485,6 +487,7 @@ void COpenGLEntryPoints::ClearEntryPoints()
 	#undef GL_FUNC_VOID
 	#undef GL_FUNC
 	#undef GL_EXT
+	glDrawBuffers.Force( NULL );
 }
 // Turn off memdbg macros (turned on up top) since this is included like a header
 #include "tier0/memdbgoff.h"

@@ -300,6 +300,8 @@ public:
 	void ClearEntryPoints();
 	uint64 m_nTotalGLCycles, m_nTotalGLCalls;
 
+	const char *m_strLibName;
+
 	int m_nOpenGLVersionMajor;  // if GL_VERSION is 2.1.0, this will be set to 2.
 	int m_nOpenGLVersionMinor;  // if GL_VERSION is 2.1.0, this will be set to 1.
 	int m_nOpenGLVersionPatch;  // if GL_VERSION is 2.1.0, this will be set to 0.
@@ -322,6 +324,9 @@ public:
 	#undef GL_FUNC
 	#undef GL_EXT
 
+	// Appended after glfuncs.inl to preserve L4D2 COpenGLEntryPoints ABI offsets for all L4D2 fields.
+	CDynamicFunctionOpenGL< true, void (APIENTRY *)(GLsizei a, const GLenum *b), void > glDrawBuffers;
+
 	bool HasSwapTearExtension() const
 	{
 #ifdef _WIN32
@@ -334,7 +339,7 @@ public:
 
 // This will be set to the current OpenGL context's entry points.
 extern COpenGLEntryPoints *gGL;
-typedef void * (*GL_GetProcAddressCallbackFunc_t)(const char *, bool &, const bool, void *);
+typedef void * (*GL_GetProcAddressCallbackFunc_t)(const char *, const char *, bool &, const bool, void *);
 
 #ifdef TOGL_DLL_EXPORT
 	DLL_EXPORT COpenGLEntryPoints *ToGLConnectLibraries( CreateInterfaceFn factory );

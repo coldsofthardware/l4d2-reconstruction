@@ -139,7 +139,7 @@ Implemented in `replacements/togl/` on branch `linux-togl-replacement`:
   2. `replacements/togl/public/togl/linuxwin/glmgr.h`: fallback `#define DXABSTRACT_VS_LAST_BONE_SLOT (DXABSTRACT_VS_CLIP_PLANE_BASE - 1)`.
   3. `replacements/togl/linuxwin/glentrypoints.cpp`: fallback to `LINUXMGR_INTERFACE_VERSION` when `SDLMGR_INTERFACE_VERSION` is not defined.
   4. `replacements/togl/linuxwin/glmgrbasics.cpp`: guarded macOS-only `#include <sys/sysctl.h>` with `#ifdef OSX` and skipped duplicate `Plat_Rdtsc()` on Linux (already in L4D2 `tier0/platform.h`).
-- **Build artifact (local, not committed):** `/var/tmp/l4d2-togl-build/libtogl.so` (`764 KB`, `ELF 32-bit LSB shared object, Intel 80386`, `sha256: 2eb82597289c9832f110956c4bcdc966fd70d7a48dc215abd8611befb3761e2f`).
+- **Build artifact (local, not committed):** `/var/tmp/l4d2-togl-build/libtogl.so` (`756 KB`, `ELF 32-bit LSB shared object, Intel 80386`, `sha256: 2baed04533fc8b1d7eb3cba6aec0aa502aaad14747732321a0c588db547dd272`).
 
 ### `.dynsym` Comparison vs Reference `lib/public/linux32/libtogl.so`
 
@@ -153,9 +153,48 @@ Verified via `replacements/togl/compare_dynsym.py` and `ldd -r`:
 | Extra exports | — | **1** | `D3DXMATRIX::operator!=(D3DXMATRIX const&) const` (`_ZNK10D3DXMATRIXneERKS_`) |
 | Undefined imports | **152** | **126** | **91 common**; 35 new are standard glibc/libm/libgcc helpers (`__isoc23_strtol`, `*_chk`, `cosf`/`powf`, `__divdi3`) plus `g_ClockSpeedSecondsMultiplier` (provided by `libtier0.so`) |
 
-### ABI & Versioning Caveats (No Runtime Parity Claimed Yet)
+### ABI & Versioning Caveats
 
 1. **glibc symbol versions:** Building on Ubuntu 24.04 (`glibc 2.39`) introduces versioned imports up to `GLIBC_2.38` (`__isoc23_strtol`/`strtoul`/`wcstol`), `GLIBC_2.34`, `GLIBC_2.33` (`stat`), `GLIBC_2.29`, and `GLIBC_2.27`. For older Steam Linux Runtime (`scout`/`soldier`) targets, build inside the target runtime container instead.
-2. **`COpenGLEntryPoints` struct layout:** `ValveSoftware/ToGL`'s `glfuncs.h` appends 6 GL entrypoints relative to L4D2's `public/togl/linuxwin/glfuncs.h`. When building Linux `launcher.so` and `shaderapidx9.so` from source, compile them against `replacements/togl/public/` so both sides share the exact `COpenGLEntryPoints` layout; for drop-in testing against un-rebuilt retail binaries, verify field offsets before runtime testing.
-3. **Runtime validation pending:** This milestone verifies 32-bit compilation, linking, `ldd -r` resolution, and `.dynsym` parity only; full Linux client boot/map-load testing has not been run yet.
+2. **Shader Model cap delta:** Upstream `ValveSoftware/ToGL` reports `VertexShaderVersion = 0x300` / `PixelShaderVersion = 0x300` in `IDirect3D9::GetDeviceCaps`, whereas L4D2's reference `libtogl.so` reports `0x200` / `0x200`. Keep in mind during full client shader testing.
+
+---
+
+## 7. Controlled Validation Results
+
+### 7.1 `COpenGLEntryPoints` ABI Alignment & 32-bit Stack Realignment
+
+Before runtime testing, the vendored ToGL headers/source were aligned to L4D2's exact `COpenGLEntryPoints` binary layout (targeting drop-in compatibility with existing L4D2-era `launcher.so`/`shaderapidx9.so`):
+
+1. **`replacements/togl/public/togl/linuxwin/glentrypoints.h` + `glfuncs.h` + `linuxwin/glentrypoints.cpp`:**
+   - Restored `const char *m_strLibName;` immediately before `m_nOpenGLVersionMajor`.
+   - Restored L4D2's 5-argument `GL_GetProcAddressCallbackFunc_t` (`const char *libname, const char *fn, bool &okay, const bool bRequired, void *fallback`) and callback invocation.
+   - Removed `glDrawBuffers` from the middle of `glfuncs.h` (which shifted all subsequent GL function-pointer offsets relative to L4D2) and appended it after `#include "glfuncs.inl"` so every L4D2 field offset matches 1:1.
+2. **`replacements/togl/build_linux.sh`:**
+   - Added `-mstackrealign` alongside `-msse2 -mfpmath=sse`. Without it, GCC 13 emitted an aligned `movaps %xmm4, -0x198(%ebp)` in `GLMContext::GLMContext` (`+0x1e3`) that faulted with `SIGSEGV` when entered with a 4-byte-aligned i386 stack (the calling convention of 2013 Source binaries).
+3. **Rebuilt artifact:** `/var/tmp/l4d2-togl-build/libtogl.so` (`756 KB`, `sha256: 2baed04533fc8b1d7eb3cba6aec0aa502aaad14747732321a0c588db547dd272`), `.dynsym` unchanged at **273/283** common exports (0 missing functional symbols) and **0 unresolved imports** via `ldd -r`.
+
+### 7.2 SDL2 + OpenGL + Xvfb Harness (`replacements/togl/test_togl_harness.cpp` / `run_harness.sh`)
+
+Compiled against **L4D2's unmodified `public/togl/` headers** (not `replacements/togl/public/`) and executed under `xvfb-run` + Mesa `llvmpipe` (OpenGL 4.5 Compatibility Profile, Mesa 25.2.8) against both the replacement `libtogl.so` and the shipped reference `lib/public/linux32/libtogl.so`:
+
+| Validation Step | Replacement `libtogl.so` | Reference `libtogl.so` |
+|---|---|---|
+| `dlopen` (`RTLD_NOW \| RTLD_LOCAL`) | PASS | PASS |
+| Resolve 14 C & C++ exports (`GetOpenGLEntryPoints`, `ClearOpenGLEntryPoints`, `ToGLConnectLibraries`, `ToGLDisconnectLibraries`, `Direct3DCreate9`, `D3DX*`, `IDirect3D9::*`, `IDirect3DDevice9::Clear`) | PASS | PASS |
+| `GetOpenGLEntryPoints` (L4D2 5-arg callback ABI) + 32 GL extension probes + `ToGLConnectLibraries` | PASS (`GL 4.5.0`, `m_bHave_OpenGL=1`) | PASS (`GL 4.5.0`, `m_bHave_OpenGL=1`) |
+| `gGL->glGetString`, `glGenFramebuffersEXT`, `glViewport`, `glClearColor`, `glClear`, `glGetError(0x0)`, `glDeleteFramebuffersEXT` via **unmodified L4D2 struct offsets** | PASS (`fbo=1`, `err=0x0`) | PASS (`fbo=1`, `err=0x0`) |
+| `D3DXMatrixTranslation` + `D3DXMatrixMultiply` + `D3DXCreateMatrixStack` + `Release` | PASS (`tx=6, ty=8, tz=10`, `hr=0x0`) | PASS (`tx=6, ty=8, tz=10`, `hr=0x0`) |
+| `Direct3DCreate9` + `GetAdapterCount` + `GetAdapterIdentifier` + `GetDeviceCaps` | PASS (`adapters=1`, `hr=0x0`, `MaxTex=4096x4096`, `VS/PS=0x300`) | PASS (`adapters=1`, `hr=0x0`, `MaxTex=4096x4096`, `VS/PS=0x200`) |
+| `IDirect3D9::CreateDevice` (320×240 `A8R8G8B8` + `D24S8`) + `IDirect3DDevice9::Clear` | PASS (`hr=0x0` for both, `GLMContext` + FBO + RT created) | `SIGTRAP` (debug-assert trap inside unstripped reference binary under minimal mock `ILauncherMgr` without `g_pFullFileSystem`) |
+| `ClearOpenGLEntryPoints` + SDL teardown | PASS (`ALL HARNESS CHECKS PASSED`) | Stopped at `CreateDevice` `SIGTRAP` |
+
+### 7.3 Retail Linux Runtime Availability Check
+
+Checked both Windows and WSL filesystems:
+
+- **Present locally:** `steamcmd/steamapps/content/app_550/depot_551` (shared game content/VPKs + Linux SDL2/FreeType/HarfBuzz/steamclient support libs) and `depot_552` (Windows client binaries).
+- **Missing locally:** AppID `550` **Linux client binary depot (`depot_553`)** — specifically `hl2_linux`/`left4dead2_linux`, `bin/launcher.so`, `bin/shaderapidx9.so`, `bin/engine.so`, `bin/materialsystem.so`, `left4dead2/bin/client.so`, and `left4dead2/bin/server.so`.
+- **Blocker for Layer 2 (retail-runtime substitution):** Retail Linux client boot/menu/map validation cannot run locally until Linux `depot_553` is downloaded via SteamCMD (or Linux client binaries are built from source). Full runtime parity is therefore **not** claimed yet.
+
 
