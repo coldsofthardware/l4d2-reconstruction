@@ -1,0 +1,81 @@
+//-----------------------------------------------------------------------------
+//	matchmaking_left4dead2_inc.VPC
+//
+//	Project Script
+//-----------------------------------------------------------------------------
+
+$Macro SRCDIR	".."
+$Macro GAMENAME "left4dead2"
+$Macro GAMESUBDIR "left4dead2"
+
+$Macro OUTBINDIR	"$SRCDIR\..\game\$GAMENAME\bin"
+$Macro DEVKITBINDIR	"$GAMENAME\bin"							[$X360]
+
+$Include "$SRCDIR\vpc_scripts\source_dll_base.vpc" 
+
+$Configuration
+{
+	$Compiler
+	{
+		$AdditionalIncludeDirectories	"$BASE,$SRCDIR\gcsdk\steamextra,..\common,..\common\xlast_$GAMENAME"				[!$DEMO]
+		$AdditionalIncludeDirectories	"$BASE,$SRCDIR\gcsdk\steamextra,..\common,..\common\xlast_$GAMENAME_demo"		[$DEMO]
+		$PreprocessorDefinitions		"$BASE;CSTRIKE_DLL;TERROR;NO_STRING_T;VECTOR;VERSION_SAFE_STEAM_API_INTERFACES;PROTECTED_THINGS_ENABLE;strncpy=use_Q_strncpy_instead;_snprintf=use_Q_snprintf_instead" 
+	}
+	
+	$Linker [$X360]
+	{
+		$AdditionalDependencies			"$BASE xgraphics.lib d3d9.lib xmaencoder.lib"
+		$AdditionalLibraryDirectories	"$BASE;$SRCDIR\x360xdk\lib\win32\vs2005"
+	}		
+}
+
+$Configuration	"Debug"
+{
+	$Linker [$X360]
+	{
+		$AdditionalDependencies		"$BASE xaudiod2.lib Xhvd2.lib xmpd.lib"
+	}
+
+	$Linker [$WIN32]
+	{
+		$AdditionalDependencies		"$BASE wsock32.lib ws2_32.lib wininet.lib"
+	}
+}
+
+$Configuration	"Release"
+{
+	$Linker [$X360]
+	{
+		$AdditionalDependencies		"$BASE xaudio2.lib Xhv2.lib xmp.lib"
+	}
+
+	$Linker [$WIN32]
+	{
+		$AdditionalDependencies		"$BASE wsock32.lib ws2_32.lib wininet.lib"
+	}
+}
+
+$Project
+{
+	$Folder "Left 4 Dead 2"
+	{
+		$File	"$GAMESUBDIR/matchext_l4d.h"
+		$File	"$GAMESUBDIR/matchext_l4d.cpp"
+		$File	"$GAMESUBDIR/mm_title.h"
+		$File	"$GAMESUBDIR/mm_title.cpp"
+		$File	"$GAMESUBDIR/mm_title_gamesettingsmgr.cpp"
+		$File	"$GAMESUBDIR/mm_title_main.cpp"
+		$File	"$GAMESUBDIR/mm_title_richpresence.h"
+		$File	"$GAMESUBDIR/mm_title_richpresence.cpp"
+		$File	"$GAMESUBDIR/mm_title_titledata.cpp"
+	}
+
+	$Folder	"Link Libraries"
+	{
+		$Lib	mathlib
+		$Lib	tier2
+		$Lib	tier3
+		$ImpLibExternal steam_api [$WIN32 || $POSIX]
+		$Lib	gcsdk  [!$X360]
+	}
+}

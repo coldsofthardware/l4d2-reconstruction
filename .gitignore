@@ -1,0 +1,14 @@
+# Never commit proprietary depots, assembled runtimes, SteamCMD state, or build outputs
+steamcmd/
+runtime/
+runtime-provenance.csv
+build-logs/
+replacements/steam/build/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.dll
+*.exe
+*.vpk
