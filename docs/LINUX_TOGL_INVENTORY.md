@@ -1279,6 +1279,21 @@ Inventoried the actual BSP entity lumps (`trigger_finale`, `info_director`, `fun
   - **Cheat-assisted trigger dispatch:** Positioning and trigger firing used `sv_cheats 1`, `god 1`, `setpos`, `warp_all_survivors_here`, and `ent_fire` rather than autonomous player/bot navigation through live infected.
   - **Not yet proven (remaining gaps):** Full real-time multi-minute wave-clear combat (Tank 1 / Tank 2 kills, physically pouring all 13 gascans into `pour_target`, and boarding the rescue vehicle to fire `finale_win`) remains unautomated under ~3 FPS software OpenGL; deferred VScript methods (`QueueSpeak`, `RushVictim`) were not hit by either finale.
 
+---
+
+## 39. Physical Scavenge Finale Completion (`c1m4_atrium`, 13/13 Physical Pours -> `finale_vehicle_ready` -> `finale_vehicle_leaving` -> `finale_win`, `validate_scavenge_physical_linux.py`)
+
+Ported `validate_scavenge_physical_windows.py` to Linux (`replacements/linux/validate_scavenge_physical_linux.py`) using `Xvfb` (`-ardelay 60000 -arinterval 60000` to disable X11 auto-repeat during continuous `+use` holds) + `xdotool` (`e` pickup and `keydown e` pour held until `gascan_pour_completed` fires under ~2.5 FPS software OpenGL), with **zero binary rebuilds needed** (`server.so` unchanged from `997de33`: `21,124,072 B`, `sha256: 5f22305c9bd6eff06fae6b1b7372d9060fbde3bf1758d08a0f94a588c1d4894f`):
+
+- **Exact Linux physical objective evidence (zero direct `GasCanPoured()`, team-score mutation, or `FinaleWon` calls):**
+  - **13 / 13 real physical gascan pickups & pours (zero misses):** `xdotool` `e` (`+use`) picked up each live `weapon_gascan` (`active_wep: weapon_pistol -> weapon_gascan`, `free_cans: [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]`), and `xdotool keydown e` aimed at `point_prop_use_target` `pour_target` (`-4826, -3555, 70`) completed all 13 physical pours (`active_wep: weapon_gascan -> weapon_pistol`, **`13x Game Event Fired: gascan_pour_completed`**).
+  - **Automatic finale progression, rescue boarding & win:** Production Director/map logic ran live common infected (`0 -> 6 -> 18 -> 19 -> 8`) and custom finale stage progression (`Beginning custom finale stage 3 of type 3`), fired **`Game Event Fired: finale_vehicle_ready`** automatically after physical pour #13, then after all 4 survivors entered enabled `trigger_escape` (`-4753, -3494, 72`), fired **`Game Event Fired: finale_vehicle_leaving`** and **`Game Event Fired: finale_win`** automatically via `OnEntireTeamStartTouch` -> `relay_car_escape` -> `relay_endgame` -> `FinaleEscapeFinished`.
+  - **Zero errors & live `/proc/<pid>/maps` audit:** **`0` VScript errors**, **`0` missing sound errors**, **`0` crashes**, live `/proc/756/maps` during active scavenge: **`140` executable mappings (`27` game binaries, `0` retail)**.
+- **Explicit evidence boundary:**
+  - **Cheat-assisted:** `sv_cheats 1`, `god 1`, `sb_stop 1` during pours, `ForceFinaleStart`, and survivor positioning next to each `weapon_gascan` / `pour_target` / inside `trigger_escape`.
+  - **Real production gameplay:** All 13 physical pickups (`+use`), carry-slot transitions, all 13 physical pours (`hold +use` on `pour_target`), all 13 `gascan_pour_completed` events and `GasCanPoured()` callbacks, custom finale stage progression, `relay_car_ready` -> `finale_vehicle_ready`, and `trigger_escape` -> `relay_car_escape` -> `finale_vehicle_leaving` -> `relay_endgame` -> **`finale_win`**.
+  - **Still outside scope:** Autonomous unaided player/bot pathfinding and live combat without `god 1` / teleportation.
+
 
 
 
