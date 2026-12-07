@@ -1132,6 +1132,34 @@ All 4 modules were substituted simultaneously (no bisection required) via `repla
   - After injecting X11 click + `W` movement + primary fire on Client (`:97`), Client took over the Rochelle survivor bot: `# 3 "Rochelle" BOT` disappeared from **both** Host and Client `status`, Host logged `(1)Survivor unpaused the game`, and Client transitioned from observer `(556.14, 5504.90, 2862.00)` to active survivor `(461.95, 5692.89, 2910.03)`.
 - **Regression & Limits:** `0` VScript errors and `0` `Failed to load sound` warnings on both Host and Client. Live networked microphone voice transport (`vaudio_speex.so` over voice packets) and cross-host WAN/lobby matchmaking remain unproven in this single-host headless test.
 
+---
+
+## 33. Two-Instance Linux LAN Voice-Transport Validation (`vaudio_speex.so` over UDP)
+
+### Linux Voice Pipeline Inventory (`engine/audio/private/voice.cpp` + Netcode)
+
+- **Capture & codec init (`Voice_Init`):** Loads `sv_voicecodec` (`vaudio_speex.so`, `IVoiceCodec`) and creates `g_pVoiceRecord`. In headless WSL2 (`SDL_AUDIODRIVER=dummy`, no physical capture hardware), `g_pVoiceRecord->RecordStart()` returns `false`.
+- **File-input activation (`voice_inputfromfile 1` / `voice_recordtofile 1` / `voice_loopback 1`):** `Voice_RecordStart()` in `engine/audio/private/voice.cpp` loads `voice_input.wav` via `ReadWaveFile()` into `g_pMicInputFileData`, and `Voice_GetCompressedData()` streams elapsed samples from `g_pMicInputFileData` into `IVoiceCodec::Compress()`.
+- **Packet transport & playback:**
+  - Client: `Voice_GetCompressedData()` -> `CLC_VoiceData` (`engine/host.cpp:2264`) -> real Linux UDP packet.
+  - Host server: `CGameClient::ProcessVoiceData()` (`engine/sv_client.cpp:282`) -> `SV_BroadcastVoiceData()` (`engine/sv_main.cpp:2172`) -> `SVC_VoiceData`.
+  - Peer / loopback client: `CClientState::ProcessVoiceData()` (`engine/servermsghandler.cpp:427`) -> `Voice_AddIncomingData()` -> `vaudio_speex.so` `IVoiceCodec::Decompress()` -> `CVoiceChannel::m_Buffer` -> `VoiceSE_GetSoundDataCallback()` -> SDL2 mixer.
+- **Narrow proven fix (`overlay/engine/audio/private/voice.cpp`):**
+  - Previously, `Voice_RecordStart()` left `g_bVoiceRecording = false` whenever `g_pVoiceRecord->RecordStart()` failed (or `g_pVoiceRecord == NULL`), and `Voice_GetCompressedData()` gated on `if ( g_pVoiceRecord && pCodec )`, preventing `voice_inputfromfile 1` from running on systems without a physical capture device.
+  - Fixed both guards so `g_pMicInputFileData` activates `g_bVoiceRecording = true` and streams through `pCodec->Compress()` when hardware capture is unavailable, plus opt-in `VOICE_TRACE=1` stderr diagnostics (`Voice_RecordStart`, `Voice_GetCompressedData`, `Voice_AddIncomingData`).
+  - Rebuilt `engine.so`: `9,350,400 B`, `sha256: 65629103f18745aa25ad8224230add90a12a943954bafd9f174bc1037d94e42d`, `0` undefined symbols (`ldd -r`).
+
+### Live Two-Instance UDP Voice Evidence (`replacements/linux/validate_voice_lan_linux.py`)
+
+- **Setup:** Same 27-binary 100%-source-built stack on `+map c1m1_hotel` (Host `:96` at `172.29.192.82:27015`, Client `:97` at `27006`, `SDL_AUDIODRIVER=dummy`, `depot_552/left4dead2/sound`, `VOICE_TRACE=1`). Client fed a synthetic 5-second 11025 Hz 16-bit mono 440 Hz sine wave (`voice_input.wav`, `110,250 B` PCM, theoretical RMS `9899.5`) via `voice_inputfromfile 1`, `voice_loopback 1`, `voice_recordtofile 1`, holding `+voicerecord` (`keydown F7`) for 5.0 s.
+- **End-to-end layers directly proven:**
+  1. **Voice activation & codec load (Client):** `Voice_RecordStart: recording=1 micFile=0x7202a0a0 bytes=110250 codec=0x6c081ef0` (`vaudio_speex.so`).
+  2. **Speex encode (Client):** `Voice_GetCompressedData` produced **14 packets** (`8,540 B` total, exact 28-byte Speex frame multiples: `1316, 56, 1176, 28, 1288, 28, 1120, 28, 1036, 28, 1232, 28, 1148, 1036` B) and flushed `voice_micdata.wav` (`108,970 B`, `rms=9899.0`).
+  3. **UDP transport & server broadcast (Host):** Separate Host process received **all 14 exact compressed Speex packets** byte-for-byte in `Voice_AddIncomingData(chan=0)` (`1316, 56, ..., 1036` B) and broadcast them back to Client (`14` matching `SVC_VoiceData` packets).
+  4. **Speex decode & SDL mixer routing (Host + Client):** `Voice_AddIncomingData` decompressed incoming Speex packets via `vaudio_speex.so` into the active SDL voice channel (`Sound Device: SDL`, `total_channels: 82`) and flushed `voice_decompressed.wav` (`50,284 B`, `rms=13847.8`, non-zero decoded audio energy).
+- **LAN multiplayer regression (`validate_lan_mp_linux.py` with rebuilt `engine.so`):** Passed cleanly — 2 distinct human players (`STEAM_1:1:19867136` + `STEAM_1:0:19867137`), Client took over Coach (`# 3 "Coach" BOT` removed from both Host and Client `status`, position `(556.14, 5504.90, 2862.00)` -> `(276.46, 5620.73, 2910.15)`), `0` VScript errors, `0` `Failed to load sound` warnings.
+- **Explicit validation limits:** Physical microphone capture (`IVoiceRecord` against real ALSA/PulseAudio/OpenAL hardware) and audible speaker output (`SDL_AUDIODRIVER=dummy`) remain unproven in headless WSL2; synthetic `voice_inputfromfile 1` was used at the capture boundary.
+
 
 
 
