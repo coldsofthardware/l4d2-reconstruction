@@ -1363,6 +1363,32 @@ Ported `replacements/windows/validate_lobby_chapter_transition_windows.py` to Li
   - **Zero errors & post-transition dual `/proc/<pid>/maps` zero-retail audits:** Host **`0` VScript / `0` sound / `0` crashes**, **`140` executable mappings (`27` game binaries, `0` retail)**; Client **`0` VScript / `0` sound / `0` crashes**, **`140` executable mappings (`27` game binaries, `0` retail)**.
 - **Remaining gaps:** Autonomous unaided full-chapter traversal under `sv_cheats 0` to reach the end saferoom door in a live lobby session.
 
+---
+
+## 43. Validated: Linux Two-Player Non-Default Campaign Carry-State Preservation (`c1m1_hotel -> c1m2_streets`, `validate_carry_state_linux.py`)
+
+Ported `replacements/windows/validate_carry_state_windows.py` to Linux as `replacements/linux/validate_carry_state_linux.py` using two isolated `Xvfb` displays (`:94` Host, `:95` Client, `-ardelay 60000 -arinterval 60000`), real X11 `+use` (`e`) checkpoint-door closure -> `InfoChangelevel` -> `map_transition` -> `Host_Changelevel`, and dual live `/proc/<pid>/maps` zero-retail audits (`server.so` unchanged from `997de33`: `21,124,072 B`, `sha256: 5f22305c9bd6eff06fae6b1b7372d9060fbde3bf1758d08a0f94a588c1d4894f`, **zero binary changes needed**):
+
+- **Pre/Post Carry-State Evidence (zero direct `changelevel`, zero manual `connect` after transition, zero post-transition mutation):**
+
+| Player / Identity | Field | Pre-Transition (`c1m1_hotel`) | Post-Transition (`c1m2_streets`) | Notes |
+|---|---|---|---|---|
+| `LinuxHost` (`char=0`, `STEAM_1:1:19867186`, `#2`) | Perm HP / Temp HP | `47` / `25.00` | `47` / `20.24` (`18.73` post-move) | Exact perm HP; temp HP preserved with live `0.27 HP/s` production decay |
+| `LinuxHost` | Slot 0 (Primary) | `weapon_rifle_ak47` (`clip=23, res=180`) | `weapon_rifle_ak47` (`clip=23, res=180`) | Exact weapon, clip, reserve ammo |
+| `LinuxHost` | Slot 1 (Secondary) | `weapon_pistol_magnum` (`clip=6`) | `weapon_pistol_magnum` (`clip=6`) | Exact weapon & clip |
+| `LinuxHost` | Slots 2 / 3 / 4 | `weapon_molotov` / `weapon_first_aid_kit` / `weapon_pain_pills` | `weapon_molotov` / `weapon_first_aid_kit` / `weapon_pain_pills` | All 3 slots exact |
+| `LinuxClient` (`char=1`, `STEAM_1:0:19867187`, `#6`) | Perm HP / Temp HP | `63` / `18.00` | `63` / `13.36` (`11.84` post-move) | Exact perm HP; temp HP preserved with live `0.27 HP/s` production decay |
+| `LinuxClient` | Slot 0 (Primary) | `weapon_autoshotgun` (`clip=7, res=42`) | `weapon_autoshotgun` (`clip=7, res=42`) | Exact weapon, clip, reserve ammo |
+| `LinuxClient` | Slot 1 (Secondary) | `weapon_pistol_magnum` (`clip=5`) | `weapon_pistol_magnum` (`clip=5`) | Exact weapon & clip |
+| `LinuxClient` | Slots 2 / 3 / 4 | `weapon_pipe_bomb` / `weapon_defibrillator` / `weapon_adrenaline` | `weapon_pipe_bomb` / `weapon_defibrillator` / `weapon_adrenaline` | All 3 slots exact |
+
+- **Post-transition continuity & dual `/proc/<pid>/maps` zero-retail audits:**
+  - `Game Event Fired: map_transition` -> `---- Host_Changelevel ----` -> `Map: c1m2_streets` on BOTH Host and Client (`survivors=4 humans=2 left_safe=false`, continuous userids `#2`/`#6`, timers `02:43 -> 04:37 -> 04:51` and `02:15 -> 04:10 -> 04:23`).
+  - Client spawned facing saferoom wall at `(2304,5096,448)` (`0.92` Hammer units local displacement on `w`; unobstructed `c1m2_streets` Client -> Host movement replication already proven at `92.22`/`107.65` Hammer units in Section 41 and `54.50` Hammer units in Section 42).
+  - Host: **`0` VScript / `0` sound / `0` crashes**, **`140` executable mappings (`27` game binaries, `0` retail)**; Client: **`0` VScript / `0` sound / `0` crashes**, **`140` executable mappings (`27` game binaries, `0` retail)**.
+- **Remaining gaps:** Dead-survivor 50-HP checkpoint respawn path (`playerchangelevel.cpp:1889`) and weapon upgrade-pack ammo (incendiary/explosive/laser).
+
+
 
 
 
