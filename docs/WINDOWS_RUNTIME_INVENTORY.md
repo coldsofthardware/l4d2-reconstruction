@@ -314,6 +314,26 @@ Ported the Linux finale progression harness (`8eecad2`) to Windows (`replacement
   - **Proven production behavior:** Real `CFinaleTrigger` state machine, map entity I/O (`stage_lights_button`, `stage_escape_button`, `button_elev_3rdfloor`, `trigger_finale`, `@director`), Director/Scavenge VScript queries & `GasCanPoured()` callback, live common infected population, fired game events, and zero-retail Toolhelp status during active finale state.
   - **Cheat-assisted steps:** Positioning and trigger dispatch used `sv_cheats 1`, `god 1`, `setpos`, `warp_all_survivors_here`, and `ent_fire`; full real-time multi-minute combat, pouring all 13 physical gascans into `pour_target`, and boarding the rescue vehicle for `finale_win` remain unautomated.
 
+---
+
+## 14. Validated: Physical Scavenge Finale Completion (`c1m4_atrium`, 13/13 Physical Pours -> `finale_vehicle_ready` -> `finale_win`, `validate_scavenge_physical_windows.py`)
+
+Inventoried the production scavenge entities and C++ gameplay code (`c1m4_atrium.bsp` + `game/shared/terror/weapons/gascan.cpp` + `carriedprop.cpp` + `director.cpp` + `director_scavenge.cpp`), then ran `replacements/windows/validate_scavenge_physical_windows.py` on the zero-retail Windows scratch runtime (`server.dll` unchanged from `d4fcc45`: `8,926,720 B`, `sha256: 61ae83a4d24f5600e5e60bf969bcc983cb460ce15d6d404ae83a54ab0a9c681d`, **zero binary changes needed**):
+
+- **Production entity/code inventory:**
+  - `19` coop `weapon_scavenge_item_spawn` (`gascans_scavenge*`) spawn `13` live `weapon_gascan` (`CGasCan : CCarriedPropWeapon`) entities (`OnItemPickedUp` -> `@director` `GasCanTouched()`).
+  - `point_prop_use_target` `pour_target` (`origin = (-4826, -3555, 70)`, `nozzle = gas_nozzle`, `FCAP_PROP_USE_GASCAN`); `CGasCan` requires `gascan_use_range = 65`, `gascan_use_tolerance = 0.1`, and `IN_USE | IN_ATTACK` held for `gas_can_use_duration = 2.0s`.
+  - On completion, `CGasCan::OnActionComplete()` calls `TheDirector->IncrementScavengeTeamScore(TEAM_SURVIVOR, player)` -> `OnIncrementTeamScore()` -> `@director OnTeamScored` -> `DirectorScript.MapScript.LocalScript.GasCanPoured()` and fires `gascan_pour_completed`. (Source note: `director_scavenge.cpp:927` only decrements `m_nScavengeItemsRemaining` when `CTerrorGameRules::IsScavengeMode() == true` in PvP Scavenge; in Coop Finale `c1m4_atrium`, `GetScavengeItemsRemaining()` stays `13` while `GasCanPoured()` / `game_scavenge_progress_display` track coop progress and fire `relay_car_ready` on can #13.)
+  - `relay_car_ready` fires `trigger_finale FinaleEscapeVehicleReadyForSurvivors` and enables `trigger_escape` (`trigger_multiple`, `entireteam=2`, `origin = (-4753.98, -3494, 48)`); when all 4 living survivors enter `trigger_escape`, `OnEntireTeamStartTouch` fires `relay_car_escape` -> `relay_endgame` -> `trigger_finale FinaleEscapeFinished` -> **`finale_win`**.
+- **Exact Windows validation evidence (zero direct `GasCanPoured()` or `FinaleWon` calls):**
+  - **13 / 13 real physical gascan pickups & pours:** Real Win32 `SendInput` `E` (`+use`) picked up each live `weapon_gascan` (`active_wep: weapon_pistol -> weapon_gascan`, `free_cans: 13 -> 12 -> ... -> 0`), and real Win32 `SendInput` hold `E` (`3.6s`) at `pour_target` completed all 13 pours (`active_wep: weapon_gascan -> weapon_pistol`, **`13x Game Event Fired: gascan_pour_completed`**).
+  - **Automatic finale progression & win:** Production Director/map logic advanced custom finale stages (`stage 5`, `stage 6` with live **`tank_spawn`** / **`spawned_as_tank`** and `6..21` common infected), fired **`Game Event Fired: finale_vehicle_ready`** automatically after physical pour #13, and fired **`Game Event Fired: finale_win`** automatically after all 4 survivors entered `trigger_escape` (`(-4753, -3494, 72)`).
+  - **Zero errors & live zero-retail audit:** **`0` VScript errors**, **`0` missing sound errors**, **`0` crashes**, live 32-bit Toolhelp audit during active scavenge: **`125` modules (`29` game, `0` retail `depot_551` hits)**.
+- **Explicit evidence boundary:**
+  - **Cheat-assisted:** `sv_cheats 1`, `god 1`, `sb_stop 1` during pours, finale trigger start (`ForceFinaleStart`), and survivor positioning next to each `weapon_gascan` / `pour_target` / inside `trigger_escape`.
+  - **Real production gameplay:** All 13 physical gascan pickups (`+use`), carry-slot transitions, all 13 physical pours (`hold +use` on `pour_target`), all 13 `gascan_pour_completed` events and `GasCanPoured()` callbacks, automatic custom finale stage/Tank progression, automatic `relay_car_ready` -> `finale_vehicle_ready`, and `trigger_escape` -> `relay_car_escape` -> `relay_endgame` -> **`finale_win`**.
+  - **Still outside scope:** Autonomous unaided player/bot pathfinding and live combat without `god 1` / teleportation.
+
 
 
 
