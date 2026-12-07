@@ -93,6 +93,13 @@ struct NumFilter
 	ELobbyComparison cmp;
 };
 
+} // namespace L4D2OfflineMM
+
+#include "steam_lan_matchmaking.h"
+
+namespace L4D2OfflineMM
+{
+
 static std::string GetLobbiesDir()
 {
 	const char *env = getenv( "L4D2_STEAM_LOBBIES_DIR" );
@@ -521,6 +528,42 @@ public:
 	uint32 m_lastSeenChatID;
 	bool m_gsNotified;
 	std::vector<LobbyChatRecord> m_chatCache;
+	LanMatchmakingBackend m_lan;
+
+	bool UseLanOnly() const { return GetLanMMMode() == k_LanModeLanOnly; }
+	bool UseLan() const { return GetLanMMMode() != k_LanModeFileOnly; }
+	bool UseFile() const { return GetLanMMMode() != k_LanModeLanOnly; }
+
+	bool MatchesFilters( const LobbyState &st,
+		const std::vector<StringFilter> &sFilters,
+		const std::vector<NumFilter> &nFilters,
+		int minSlots ) const
+	{
+		if ( !st.joinable || st.members.empty() ) return false;
+		if ( st.lobbyType == k_ELobbyTypePrivate ) return false;
+		int freeSlots = st.maxMembers - (int)st.members.size();
+		if ( minSlots > 0 && freeSlots < minSlots ) return false;
+		for ( size_t f = 0; f < sFilters.size(); ++f )
+		{
+			const char *v = FindLobbyDataVal( st, sFilters[f].key.c_str() );
+			int cmpRes = v ? StrCaseCmp( v, sFilters[f].val.c_str() ) : -1;
+			if ( !v && sFilters[f].cmp != k_ELobbyComparisonNotEqual ) return false;
+			if ( !EvalCmp( cmpRes, sFilters[f].cmp ) ) return false;
+		}
+		for ( size_t f = 0; f < nFilters.size(); ++f )
+		{
+			const char *v = FindLobbyDataVal( st, nFilters[f].key.c_str() );
+			if ( !v )
+			{
+				if ( nFilters[f].cmp != k_ELobbyComparisonNotEqual ) return false;
+				continue;
+			}
+			int iv = atoi( v );
+			int cmpRes = ( iv < nFilters[f].val ) ? -1 : ( ( iv > nFilters[f].val ) ? 1 : 0 );
+			if ( !EvalCmp( cmpRes, nFilters[f].cmp ) ) return false;
+		}
+		return true;
+	}
 	std::vector<uint64> m_lastSearchResults;
 
 	// Pending RequestLobbyList filters (cleared after RequestLobbyList)
@@ -573,7 +616,36 @@ public:
 	bool LoadLobby( uint64 lobbyID, LobbyState &out )
 	{
 		if ( lobbyID == 0 ) return false;
+		if ( m_lan.m_isHost && m_lan.m_hostState.lobbyID == lobbyID )
+		{
+			out = m_lan.m_hostState;
+			return true;
+		}
+		if ( m_lan.m_isClient && m_lan.m_clientState.lobbyID == lobbyID )
+		{
+			out = m_lan.m_clientState;
+			return true;
+		}
+		LanDiscoveredEntry disc;
+		if ( UseLan() && m_lan.FindDiscovered( lobbyID, disc ) )
+		{
+			out = disc.state;
+			return true;
+		}
+		if ( !UseFile() ) return false;
 		return ReadLobbyFile( LobbyFilePath( lobbyID ), out );
+	}
+
+	bool CommitHostLobbyMeta( const LobbyState &st )
+	{
+		if ( m_lan.m_isHost && m_lan.m_hostState.lobbyID == st.lobbyID )
+		{
+			m_lan.m_hostState = st;
+			m_lan.BroadcastHostSnapshot();
+		}
+		if ( UseFile() ) WriteLobbyFile( st );
+		if ( m_joinedLobbyID == st.lobbyID ) m_joinedCache = st;
+		return true;
 	}
 
 	SteamAPICall_t CreateLobby( ELobbyType eLobbyType, int cMaxMembers, uint64 localSteamID,
@@ -590,7 +662,10 @@ public:
 		st.joinable = 1;
 		st.rev = 1;
 		st.members.push_back( localSteamID );
-		WriteLobbyFile( st );
+		if ( UseLan() )
+			m_lan.CreateHostLobby( st );
+		if ( UseFile() )
+			WriteLobbyFile( st );
 
 		m_joinedLobbyID = st.lobbyID;
 		m_joinedCache = st;
@@ -619,6 +694,33 @@ public:
 
 	SteamAPICall_t JoinLobby( uint64 lobbyID, uint64 localSteamID, SteamAPICall_t hCall )
 	{
+		// In LAN mode, if this lobby was discovered over LAN UDP (and is not hosted locally), join via TCP!
+		LanDiscoveredEntry disc;
+		if ( UseLan() && !( m_lan.m_isHost && m_lan.m_hostState.lobbyID == lobbyID ) &&
+			 m_lan.FindDiscovered( lobbyID, disc ) )
+		{
+			if ( m_lan.StartClientJoin( lobbyID, localSteamID, hCall ) )
+			{
+				m_joinedLobbyID = lobbyID;
+				m_joinedCache = disc.state;
+				m_lastSeenChatID = 0;
+				m_gsNotified = false;
+				m_chatCache.clear();
+				return hCall;
+			}
+		}
+
+		if ( UseLanOnly() )
+		{
+			LobbyEnter_t entered;
+			memset( &entered, 0, sizeof( entered ) );
+			entered.m_ulSteamIDLobby = lobbyID;
+			entered.m_EChatRoomEnterResponse = k_EChatRoomEnterResponseDoesntExist;
+			QueueCallResultImpl( hCall, LobbyEnter_t::k_iCallback, &entered, sizeof( entered ) );
+			QueueCallbackImpl( LobbyEnter_t::k_iCallback, false, &entered, sizeof( entered ) );
+			return hCall;
+		}
+
 		LobbyState st;
 		uint32 enterResp = k_EChatRoomEnterResponseDoesntExist;
 		if ( LoadLobby( lobbyID, st ) )
@@ -666,26 +768,38 @@ public:
 
 	void LeaveLobby( uint64 lobbyID, uint64 localSteamID )
 	{
-		LobbyState st;
-		if ( LoadLobby( lobbyID, st ) )
+		if ( m_lan.m_isHost && m_lan.m_hostState.lobbyID == lobbyID )
 		{
-			for ( size_t i = 0; i < st.members.size(); )
+			m_lan.ShutdownHost();
+		}
+		else if ( m_lan.m_isClient && ( m_lan.m_clientState.lobbyID == lobbyID || m_lan.m_clientPendingLobbyID == lobbyID ) )
+		{
+			m_lan.SendClientLeave( localSteamID );
+		}
+
+		if ( UseFile() )
+		{
+			LobbyState st;
+			if ( ReadLobbyFile( LobbyFilePath( lobbyID ), st ) )
 			{
-				if ( st.members[i] == localSteamID )
-					st.members.erase( st.members.begin() + i );
+				for ( size_t i = 0; i < st.members.size(); )
+				{
+					if ( st.members[i] == localSteamID )
+						st.members.erase( st.members.begin() + i );
+					else
+						++i;
+				}
+				if ( st.members.empty() )
+				{
+					DeleteLobbyFiles( lobbyID );
+				}
 				else
-					++i;
-			}
-			if ( st.members.empty() )
-			{
-				DeleteLobbyFiles( lobbyID );
-			}
-			else
-			{
-				if ( st.ownerID == localSteamID )
-					st.ownerID = st.members[0];
-				st.rev++;
-				WriteLobbyFile( st );
+				{
+					if ( st.ownerID == localSteamID )
+						st.ownerID = st.members[0];
+					st.rev++;
+					WriteLobbyFile( st );
+				}
 			}
 		}
 		if ( m_joinedLobbyID == lobbyID )
@@ -699,6 +813,14 @@ public:
 
 	SteamAPICall_t RequestLobbyList( SteamAPICall_t hCall )
 	{
+		if ( UseLan() )
+		{
+			m_lastSearchResults.clear();
+			m_lan.StartSearch( hCall, m_strFilters, m_numFilters, m_minSlotsFilter, m_maxResultsFilter );
+			ClearFilters();
+			return hCall;
+		}
+
 		m_lastSearchResults.clear();
 		std::vector<std::string> files;
 		ListAllLobbyFiles( files );
@@ -710,39 +832,7 @@ public:
 			LobbyState st;
 			if ( !ReadLobbyFile( files[i], st ) )
 				continue;
-			if ( !st.joinable || st.members.empty() )
-				continue;
-			if ( st.lobbyType == k_ELobbyTypePrivate )
-				continue;
-			int freeSlots = st.maxMembers - (int)st.members.size();
-			if ( m_minSlotsFilter > 0 && freeSlots < m_minSlotsFilter )
-				continue;
-
-			bool match = true;
-			for ( size_t f = 0; f < m_strFilters.size() && match; ++f )
-			{
-				const char *v = FindLobbyDataVal( st, m_strFilters[f].key.c_str() );
-				int cmpRes = v ? StrCaseCmp( v, m_strFilters[f].val.c_str() ) : -1;
-				if ( !v && m_strFilters[f].cmp != k_ELobbyComparisonNotEqual )
-					match = false;
-				else if ( !EvalCmp( cmpRes, m_strFilters[f].cmp ) )
-					match = false;
-			}
-			for ( size_t f = 0; f < m_numFilters.size() && match; ++f )
-			{
-				const char *v = FindLobbyDataVal( st, m_numFilters[f].key.c_str() );
-				if ( !v )
-				{
-					if ( m_numFilters[f].cmp != k_ELobbyComparisonNotEqual )
-						match = false;
-					continue;
-				}
-				int iv = atoi( v );
-				int cmpRes = ( iv < m_numFilters[f].val ) ? -1 : ( ( iv > m_numFilters[f].val ) ? 1 : 0 );
-				if ( !EvalCmp( cmpRes, m_numFilters[f].cmp ) )
-					match = false;
-			}
-			if ( match )
+			if ( MatchesFilters( st, m_strFilters, m_numFilters, m_minSlotsFilter ) )
 				m_lastSearchResults.push_back( st.lobbyID );
 		}
 
@@ -758,6 +848,11 @@ public:
 	bool SetLobbyData( uint64 lobbyID, const char *key, const char *val )
 	{
 		if ( !key || !key[0] ) return false;
+		if ( m_lan.m_isClient && m_lan.m_clientState.lobbyID == lobbyID )
+		{
+			m_lan.SendClientSetData( false, key, val );
+			return true;
+		}
 		LobbyState st;
 		if ( !LoadLobby( lobbyID, st ) ) return false;
 		bool updated = false;
@@ -778,15 +873,17 @@ public:
 			st.data.push_back( kv );
 		}
 		st.rev++;
-		WriteLobbyFile( st );
-		if ( m_joinedLobbyID == lobbyID )
-			m_joinedCache = st;
-		return true;
+		return CommitHostLobbyMeta( st );
 	}
 
 	bool DeleteLobbyData( uint64 lobbyID, const char *key )
 	{
 		if ( !key ) return false;
+		if ( m_lan.m_isClient && m_lan.m_clientState.lobbyID == lobbyID )
+		{
+			m_lan.SendClientSetData( true, key, "" );
+			return true;
+		}
 		LobbyState st;
 		if ( !LoadLobby( lobbyID, st ) ) return false;
 		for ( size_t i = 0; i < st.data.size(); ++i )
@@ -795,10 +892,7 @@ public:
 			{
 				st.data.erase( st.data.begin() + i );
 				st.rev++;
-				WriteLobbyFile( st );
-				if ( m_joinedLobbyID == lobbyID )
-					m_joinedCache = st;
-				return true;
+				return CommitHostLobbyMeta( st );
 			}
 		}
 		return false;
@@ -807,6 +901,11 @@ public:
 	void SetLobbyMemberData( uint64 lobbyID, uint64 localSteamID, const char *key, const char *val )
 	{
 		if ( !key || !key[0] ) return;
+		if ( m_lan.m_isClient && m_lan.m_clientState.lobbyID == lobbyID )
+		{
+			m_lan.SendClientSetMemberData( localSteamID, key, val );
+			return;
+		}
 		LobbyState st;
 		if ( !LoadLobby( lobbyID, st ) ) return;
 		bool updated = false;
@@ -828,13 +927,27 @@ public:
 			st.memberData.push_back( mkv );
 		}
 		st.rev++;
-		WriteLobbyFile( st );
-		if ( m_joinedLobbyID == lobbyID )
-			m_joinedCache = st;
+		CommitHostLobbyMeta( st );
 	}
 
 	bool SendLobbyChatMsg( uint64 lobbyID, uint64 localSteamID, const void *pvBody, int cubBody )
 	{
+		if ( m_lan.m_isHost && m_lan.m_hostState.lobbyID == lobbyID )
+		{
+			m_lan.BroadcastHostChat( localSteamID, (const unsigned char *)pvBody, (uint32)( cubBody < 0 ? 0 : cubBody ) );
+			if ( UseFile() )
+			{
+				uint32 cid = 0;
+				AppendLobbyChat( lobbyID, localSteamID, pvBody, cubBody, &cid );
+			}
+			return true;
+		}
+		if ( m_lan.m_isClient && m_lan.m_clientState.lobbyID == lobbyID )
+		{
+			m_lan.SendClientChat( localSteamID, pvBody, cubBody );
+			return true;
+		}
+		if ( !UseFile() ) return false;
 		LobbyState st;
 		if ( !LoadLobby( lobbyID, st ) ) return false;
 		uint32 cid = 0;
@@ -844,6 +957,12 @@ public:
 	int GetLobbyChatEntry( uint64 lobbyID, int iChatID, CSteamID *pSteamIDUser,
 		void *pvData, int cubData, EChatEntryType *peChatEntryType )
 	{
+		if ( ( m_lan.m_isHost && m_lan.m_hostState.lobbyID == lobbyID ) ||
+			 ( m_lan.m_isClient && m_lan.m_clientState.lobbyID == lobbyID ) )
+		{
+			int n = m_lan.GetChatEntry( iChatID, pSteamIDUser, pvData, cubData, peChatEntryType );
+			if ( n > 0 ) return n;
+		}
 		for ( size_t i = 0; i < m_chatCache.size(); ++i )
 		{
 			if ( (int)m_chatCache[i].chatID == iChatID )
@@ -871,9 +990,22 @@ public:
 		st.gsPort = port;
 		st.gsID = gsID;
 		st.rev++;
-		WriteLobbyFile( st );
-		if ( m_joinedLobbyID == lobbyID )
-			m_joinedCache = st;
+		if ( m_lan.m_isHost && m_lan.m_hostState.lobbyID == lobbyID )
+		{
+			m_lan.m_hostState = st;
+			m_gsNotified = true;
+			LobbyGameCreated_t gc;
+			memset( &gc, 0, sizeof( gc ) );
+			gc.m_ulSteamIDLobby = lobbyID;
+			gc.m_ulSteamIDGameServer = gsID;
+			gc.m_unIP = ip;
+			gc.m_usPort = port;
+			QueueCallbackImpl( LobbyGameCreated_t::k_iCallback, false, &gc, sizeof( gc ) );
+			m_lan.BroadcastHostGameCreated( ip, port, gsID );
+			m_lan.BroadcastHostSnapshot();
+		}
+		if ( UseFile() ) WriteLobbyFile( st );
+		if ( m_joinedLobbyID == lobbyID ) m_joinedCache = st;
 	}
 
 	bool RequestLobbyData( uint64 lobbyID )
@@ -891,10 +1023,61 @@ public:
 
 	void PollJoinedLobby()
 	{
+		if ( UseLan() )
+		{
+			m_lan.PollHostUdpQueries();
+			m_lan.PollHostTcp();
+			m_lan.PollDiscoveryOffers();
+			m_lan.PollClientTcp();
+
+			// Complete pending LAN search once collection window expires
+			if ( m_lan.m_searchActive && GetNowMs() >= m_lan.m_searchDeadlineMs )
+			{
+				m_lan.m_searchActive = false;
+				m_lastSearchResults.clear();
+				for ( size_t i = 0; i < m_lan.m_discovered.size(); ++i )
+				{
+					if ( (int)m_lastSearchResults.size() >= m_lan.m_searchMaxResults ) break;
+					if ( MatchesFilters( m_lan.m_discovered[i].state,
+						m_lan.m_searchStrFilters, m_lan.m_searchNumFilters, m_lan.m_searchMinSlots ) )
+					{
+						m_lastSearchResults.push_back( m_lan.m_discovered[i].state.lobbyID );
+					}
+				}
+				// In auto mode, merge any local file-based lobbies not already discovered over LAN
+				if ( UseFile() )
+				{
+					std::vector<std::string> files;
+					ListAllLobbyFiles( files );
+					for ( size_t i = 0; i < files.size(); ++i )
+					{
+						if ( (int)m_lastSearchResults.size() >= m_lan.m_searchMaxResults ) break;
+						LobbyState st;
+						if ( !ReadLobbyFile( files[i], st ) ) continue;
+						bool dup = false;
+						for ( size_t j = 0; j < m_lastSearchResults.size(); ++j )
+							if ( m_lastSearchResults[j] == st.lobbyID ) { dup = true; break; }
+						if ( !dup && MatchesFilters( st,
+							m_lan.m_searchStrFilters, m_lan.m_searchNumFilters, m_lan.m_searchMinSlots ) )
+						{
+							m_lastSearchResults.push_back( st.lobbyID );
+						}
+					}
+				}
+				LobbyMatchList_t ml;
+				memset( &ml, 0, sizeof( ml ) );
+				ml.m_nLobbiesMatching = (uint32)m_lastSearchResults.size();
+				QueueCallResultImpl( m_lan.m_searchCall, LobbyMatchList_t::k_iCallback, &ml, sizeof( ml ) );
+			}
+		}
+
+		// If LAN-only or currently handled by LAN TCP host/client, skip filesystem polling to avoid duplicate callbacks
+		if ( !UseFile() || m_lan.m_isClient || m_lan.m_isHost )
+			return;
 		if ( m_joinedLobbyID == 0 )
 			return;
 		LobbyState fresh;
-		if ( !LoadLobby( m_joinedLobbyID, fresh ) )
+		if ( !ReadLobbyFile( LobbyFilePath( m_joinedLobbyID ), fresh ) )
 			return;
 
 		// 1. Detect joined members

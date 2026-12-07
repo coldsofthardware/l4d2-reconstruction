@@ -1,7 +1,11 @@
-# Cross-Machine LAN Discovery & Lobby Design (Inventory & Architecture Only)
+# Cross-Machine LAN Discovery & Lobby Design
 
-Status: **Inventory & design only — not yet implemented.**
+Status: **Phase 1 implemented and validated on Linux (`replacements/steam/steam_lan_matchmaking.h`, `libsteam_api.so`, isolated `ip netns` + `veth` + `AF_PACKET` packet capture for both ABI and full live game UI — see Section 44 of `docs/LINUX_TOGL_INVENTORY.md`). Windows build/validation and Windows <-> WSL2 cross-OS validation remain pending.**
 Scope: **LAN-only (`TTL=1`, local subnet) cross-machine discovery and joining without manual `connect`. Internet/WAN matchmaking, internet server browser, Steam invites, favorites/history, Cloud, Workshop, and global stats remain fail-closed.**
+
+> **Linux Implementation Notes:**
+> - `L4D2_LAN_MM_MODE=lan_only` performs zero lobby file reads/writes. When `L4D2_LAN_MM_MODE` is unset and `L4D2_STEAM_LOBBIES_DIR` is explicitly set, `GetLanMMMode()` preserves legacy `file_only` semantics for backward compatibility with existing file-mode harnesses.
+> - **Observed Linux `/etc/hosts` `127.0.1.1` behavior:** On stock Debian/Ubuntu/WSL systems where `/etc/hosts` maps `$(hostname)` to `127.0.1.1`, `engine.so`'s `NET_GetLocalAddress()` advertises `127.0.1.1:27015` in `Server/adrlocal` (and passing `+ip <lan_ip>` prevents the host's own local client from reaching `127.0.0.1:27015`). Resolving the host's hostname to its LAN IPv4 (e.g. `/etc/hosts` or `/etc/netns/<ns>/hosts`) causes `engine.so` to advertise the reachable LAN IPv4 while still binding `0.0.0.0:27015` — zero engine changes required.
 
 ---
 
