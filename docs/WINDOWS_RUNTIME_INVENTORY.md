@@ -125,3 +125,27 @@ Start with **Priority 1 (`bin\unicode.dll`) + Priority 2 (`bin\vaudio_miles.dll`
   - Remaining retail `depot_551` loaded modules dropped from **12 -> 3** (**ONLY** optional CEF/ChromeHTML: `bin\chromehtml.dll`, `bin\libcef.dll`, `bin\icudt.dll`).
 - **Caveats:** `OnSeek` in `CDrMp3AudioStream` does not support `DRMP3_SEEK_END` (not exposed by `IAudioStreamEvent`); live in-engine playback of a game `.mp3` asset was not separately triggered on `c1m1_hotel`.
 
+---
+
+## 6. Validated: Optional CEF / ChromeHTML Omission -> Zero Loaded Retail `depot_551` Binaries on Windows
+
+### Load & Interface Inventory (`vgui2/src/surface.cpp:1582`)
+
+- `vgui2` attempts to load `chromehtml.dll` lazily via `g_pFullFileSystem->LoadModule("chromehtml", "EXECUTABLE_PATH", true)` and queries `CHROMEHTML_CONTROLLER_INTERFACE_VERSION` (`IHTMLChromeController`).
+- When absent, `vgui2` logs `Warning("Could not load chromehtml library.")`, leaves `m_pChromeHTMLController = NULL`, and returns `false` without aborting startup. No stub DLL was required.
+
+### Deliberate Omission Validation (`%TEMP%\l4d2-win-scratch-rt`, canonical `runtime\` untouched)
+
+- Removed `bin\chromehtml.dll`, `bin\libcef.dll`, `bin\icudt.dll`, and `bin\icudt42.dll` from the scratch Windows runtime (on top of our replacement `unicode.dll` + `vaudio_miles.dll` and deleted RAD Miles stack).
+- **Main menu smoke test (`-windowed -w 1280 -h 720 -novid -condebug +mat_queue_mode 0`):** Stayed alive cleanly (`alive_after_14s=True`), `0` `Failed to load sound` warnings, zero crashes.
+- **`+map c1m1_hotel` boot & live Toolhelp audit (`tools/inventory_windows_runtime.py`):**
+  - Reached `Redownloading all lightmaps` at `t=17.0s`, `0` `Failed to load sound` warnings, zero crashes.
+  - **Live `CreateToolhelp32Snapshot(TH32CS_SNAPMODULE|TH32CS_SNAPMODULE32)` result:** `124` total modules (`94` `C:\Windows\*` OS DLLs + `1` `Windows Defender\MpOav.dll` + **`28` game/runtime modules**).
+  - **28 / 28** loaded game/runtime binaries are `[LOCAL/REPLACEMENT]` (**24** source-built from the 2013 tree + **4** clean-room/FOSS replacements: `steam_api.dll`, `valve_avi.dll`, `unicode.dll`, `vaudio_miles.dll`).
+  - **`0` retail `depot_551` executable binaries remain mapped at runtime** (`0` Valve proprietary, `0` RAD Miles, `0` Bink, `0` CEF/ChromeHTML, `0` external Steam client DLLs).
+
+### Unavailable / Unvalidated HTML Functionality Limits
+
+- Because ChromeHTML/CEF (`chromehtml.dll`, `libcef.dll`, `icudt.dll`) is intentionally omitted from the validated minimal runtime, embedded HTML VGUI panels are unavailable: HTML server MOTD pages, in-game web browser/Store/Blog/Workshop web views, and any custom HTML HUD/menu panels will not render web content. Core non-HTML VGUI menus, console, D3D9 rendering, audio, and `+map c1m1_hotel` gameplay are unaffected.
+
+
