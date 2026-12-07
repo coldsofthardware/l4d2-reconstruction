@@ -1294,6 +1294,28 @@ Ported `validate_scavenge_physical_windows.py` to Linux (`replacements/linux/val
   - **Real production gameplay:** All 13 physical pickups (`+use`), carry-slot transitions, all 13 physical pours (`hold +use` on `pour_target`), all 13 `gascan_pour_completed` events and `GasCanPoured()` callbacks, custom finale stage progression, `relay_car_ready` -> `finale_vehicle_ready`, and `trigger_escape` -> `relay_car_escape` -> `finale_vehicle_leaving` -> `relay_endgame` -> **`finale_win`**.
   - **Still outside scope:** Autonomous unaided player/bot pathfinding and live combat without `god 1` / teleportation.
 
+---
+
+## 40. Production Chapter-Transition Validation (`c1m1_hotel -> c1m2_streets` & `c2m1_highway -> c2m2_fairgrounds`, `validate_chapter_transition_linux.py`)
+
+Ported `validate_chapter_transition_windows.py` to Linux (`replacements/linux/validate_chapter_transition_linux.py`) using `Xvfb` (`-ardelay 60000 -arinterval 60000`) + `xdotool` (`e` `+use` checkpoint door closure), with **zero binary rebuilds needed** (`server.so` unchanged from `997de33`: `21,124,072 B`, `sha256: 5f22305c9bd6eff06fae6b1b7372d9060fbde3bf1758d08a0f94a588c1d4894f`):
+
+- **Exact Linux transition evidence (zero direct `changelevel` calls):**
+  - **`c1m1_hotel -> c1m2_streets` (Dead Center):**
+    - After chapter-1 intro cutscene release under ~3 FPS software OpenGL, all 4 survivors positioned inside the end saferoom (`human = (1888, 4574, 1188)`, `door_state = 2`).
+    - Real X11 `xdotool` **`e`** (`+use`) closed `prop_door_rotating_checkpoint` -> **`Game Event Fired: map_transition`** -> **`---- Host_Changelevel ----`** -> `round_start_pre_entity` / `round_start_post_nav` -> **`Map: c1m2_streets`** -> `[TAKEOVER]: Restoring LinuxChapTrans(2) after transition.` / `[TAKEOVER]: Found transition data for LinuxChapTrans(2).`
+    - Post-transition verification: `VSCRIPT: Running mapspawn.nut` + `VSCRIPT: Running anv_mapfixes.nut` ran on both maps; `NextBot tickrate changed from 0 (0.000ms) to 3 (0.100ms)`; `CHAP_TRANS_STATE tag=post_transition map=c1m2_streets survivors=4 hp=100 active_wep=weapon_pistol left_safe=false`; `status`: `map : c1m2_streets at ( 2261, 5212, 510 )`, `# 2 1 "LinuxChapTrans" STEAM_1:0:19867238 02:20 49 0 active 20000 loopback`; **`0` VScript errors**, **`0` missing sound errors**, **`0` crashes**.
+    - Post-transition live `/proc/<pid>/maps` audit: **`140` executable mappings (`27` game binaries, `0` retail)**.
+  - **`c2m1_highway -> c2m2_fairgrounds` (Dark Carnival):**
+    - After chapter-1 intro release (`human = (-916, -2480, -1079)`, `door_state = 2`), real X11 `xdotool` **`e`** (`+use`) closed `prop_door_rotating_checkpoint` -> **`Game Event Fired: map_transition`** -> **`---- Host_Changelevel ----`** -> `round_start_pre_entity` / `round_start_post_nav` -> **`Map: c2m2_fairgrounds`** -> `[TAKEOVER]: Restoring LinuxChapTrans(2) after transition.` / `[TAKEOVER]: Found transition data for LinuxChapTrans(2).`
+    - Post-transition verification: `VSCRIPT: Running mapspawn.nut` + `VSCRIPT: Running anv_mapfixes.nut` ran on both maps; `NextBot tickrate changed from 0 (0.000ms) to 3 (0.100ms)`; `CHAP_TRANS_STATE tag=post_transition map=c2m2_fairgrounds survivors=4 hp=100 active_wep=weapon_pistol left_safe=false`; `status`: `map : c2m2_fairgrounds at ( 1637, 2975, 66 )`, `# 2 1 "LinuxChapTrans" STEAM_1:0:19867238 02:34 146 0 active 20000 loopback`; **`0` VScript errors**, **`0` missing sound errors**, **`0` crashes**.
+    - Post-transition live `/proc/<pid>/maps` audit: **`140` executable mappings (`27` game binaries, `0` retail)**.
+- **Explicit evidence boundary:**
+  - **Cheat-assisted:** `sv_cheats 1`, `god 1`, `sb_stop 1`, and teleporting all 4 survivors into the end saferoom after the chapter-1 intro cutscene releases.
+  - **Real production behavior:** Physical X11 `+use` (`e`) closing `prop_door_rotating_checkpoint`, `CPropDoorRotatingCheckpoint::OnDoorClosed()` -> `InfoChangelevel::OnCheckpointDoorClosed()` containment/door checks, `map_transition`, `Host_Changelevel`, `[TAKEOVER]` transition data restore, next-map `mapspawn.nut` / `anv_mapfixes.nut` / Nav / NextBot init, survivor/bot continuity (`survivors=4`, `hp=100`, `active_wep=weapon_pistol`, `left_safe=false`), and zero-retail post-transition `/proc/<pid>/maps` state.
+  - **Still outside scope:** Non-default mid-chapter loadout/damaged-HP carry verification, autonomous full-chapter traversal, and LAN multiplayer client reconnect across `Host_Changelevel`.
+
+
 
 
 
