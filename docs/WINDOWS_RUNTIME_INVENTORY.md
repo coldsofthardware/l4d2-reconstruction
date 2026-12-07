@@ -334,6 +334,32 @@ Inventoried the production scavenge entities and C++ gameplay code (`c1m4_atrium
   - **Real production gameplay:** All 13 physical gascan pickups (`+use`), carry-slot transitions, all 13 physical pours (`hold +use` on `pour_target`), all 13 `gascan_pour_completed` events and `GasCanPoured()` callbacks, automatic custom finale stage/Tank progression, automatic `relay_car_ready` -> `finale_vehicle_ready`, and `trigger_escape` -> `relay_car_escape` -> `relay_endgame` -> **`finale_win`**.
   - **Still outside scope:** Autonomous unaided player/bot pathfinding and live combat without `god 1` / teleportation.
 
+---
+
+## 15. Validated: Production Chapter-Transition (`c1m1_hotel -> c1m2_streets` & `c2m1_highway -> c2m2_fairgrounds`, `validate_chapter_transition_windows.py`)
+
+Inventoried the production end-saferoom checkpoint and level-transition code (`c1m1_hotel.bsp` + `c2m1_highway.bsp` + `game/server/props.cpp` `CPropDoorRotatingCheckpoint` + `game/server/terror/changelevel.cpp` `InfoChangelevel`), then ran `replacements/windows/validate_chapter_transition_windows.py` on the zero-retail Windows scratch runtime (`server.dll` unchanged from `d4fcc45`: `8,926,720 B`, `sha256: 61ae83a4d24f5600e5e60bf969bcc983cb460ce15d6d404ae83a54ab0a9c681d`, **zero binary changes needed**):
+
+- **Production entity/code inventory:**
+  - `c1m1_hotel`: `info_changelevel` `c1m1_c1m2_changelevel` (`map = c1m2_streets`, `landmark = c1m1_c1m2_landmark` at `(2136, 4472, 1248)`), `prop_door_rotating_checkpoint` `checkpoint_entrance` (`models/props_doors/checkpoint_door_-02.mdl`, `origin = (1832, 4618, 1236.37)`, `angles = (0, 180, 0)`, `spawnpos = 2` open at `door_ang = (0, 270, 0)`, `m_eDoorState = 2`).
+  - `c2m1_highway`: `info_changelevel` `c2m1_c2m2_changelevel` (`map = c2m2_fairgrounds`, `landmark = c2m1_c2m2_landmark` at `(-880, -2592, -1028)`), `prop_door_rotating_checkpoint` (`origin = (-972, -2436, -1031.73)`, `angles = (0, 180, 0)`, `spawnpos = 2` open at `door_ang = (0, 270, 0)`, `m_eDoorState = 2`, `OnClose -> director EndScript`).
+  - `CPropDoorRotatingCheckpoint::OnDoorClosed()` (`props.cpp:8178`) finds the nearest `info_changelevel` and sends `CheckpointDoorClosed`. `InfoChangelevel::OnCheckpointDoorClosed()` (`changelevel.cpp:471`) collects all actors via `InfoChangelevelPlayerCollector` (verifying every living survivor is touching `info_changelevel` on a `SPAWN_CHECKPOINT` nav area, at least one human is inside, no zombies are inside, and `checkpoint->AreAllDoorsClosed()`), then fires **`map_transition`** and triggers **`Host_Changelevel`** with landmark-relative carry/reset.
+- **Exact Windows transition evidence (zero direct `changelevel` console commands):**
+  - **`c1m1_hotel -> c1m2_streets` (Dead Center):**
+    - After chapter-1 intro cutscene release, all 4 survivors positioned inside the end saferoom (`human = (1888, 4574, 1188)`, `door_state = 2`).
+    - Single real Win32 `SendInput` **`E`** (`+use`) closed the checkpoint door -> **`Game Event Fired: map_transition`** -> **`---- Host_Changelevel ----`** -> `round_start_pre_entity` / `round_start` / `round_start_post_nav` -> **`Map: c1m2_streets`**.
+    - Post-transition verification: `VSCRIPT: Running mapspawn.nut` + `VSCRIPT: Running anv_mapfixes.nut` ran on both maps; `CHAP_TRANS_STATE tag=post_transition map=c1m2_streets survivors=4 hp=100 active_wep=weapon_pistol left_safe=false`; `status`: `map : c1m2_streets at ( 2261, 5212, 510 )`, `# 2 1 "WinChapTrans" STEAM_1:1:19867237 ... active 20000 loopback`; **`0` VScript errors**, **`0` missing sound errors**, **`0` crashes**.
+    - Post-transition live 32-bit Toolhelp audit: **`125` modules (`29` game, `0` retail `depot_551` hits)**.
+  - **`c2m1_highway -> c2m2_fairgrounds` (Dark Carnival):**
+    - Same flow (`human = (-916, -2480, -1079)`, `door_state = 2`) -> single real Win32 `SendInput` **`E`** (`+use`) -> **`Game Event Fired: map_transition`** -> **`---- Host_Changelevel ----`** -> `round_start_pre_entity` / `round_start` / `round_start_post_nav` -> **`Map: c2m2_fairgrounds`**.
+    - Post-transition verification: `VSCRIPT: Running mapspawn.nut` + `VSCRIPT: Running anv_mapfixes.nut` ran on both maps; `CHAP_TRANS_STATE tag=post_transition map=c2m2_fairgrounds survivors=4 hp=100 active_wep=weapon_pistol left_safe=false`; `status`: `map : c2m2_fairgrounds at ( 1650, 2825, 66 )`, `# 2 1 "WinChapTrans" STEAM_1:1:19867237 ... active 20000 loopback`; **`0` VScript errors**, **`0` missing sound errors**, **`0` crashes**.
+    - Post-transition live 32-bit Toolhelp audit: **`125` modules (`29` game, `0` retail `depot_551` hits)**.
+- **Explicit evidence boundary:**
+  - **Cheat-assisted:** `sv_cheats 1`, `god 1`, `sb_stop 1`, and teleporting all 4 survivors into the end saferoom after the chapter-1 intro cutscene finishes.
+  - **Real production gameplay:** Physical `+use` (`E`) closing `prop_door_rotating_checkpoint`, `CPropDoorRotatingCheckpoint::OnDoorClosed()` -> `InfoChangelevel::OnCheckpointDoorClosed()`, `SPAWN_CHECKPOINT` / survivor containment validation, automatic `map_transition`, `Host_Changelevel`, `round_start*` + `mapspawn.nut` / `anv_mapfixes.nut` initialization, survivor/bot continuity (`survivors=4`, `hp=100`, `active_wep=weapon_pistol`, `left_safe=false`), and zero-retail post-transition module state.
+  - **Still outside scope:** Autonomous full-chapter traversal/combat, carrying non-default mid-chapter loot/damaged HP states across transitions, and multiplayer client reconnect across `Host_Changelevel`.
+
+
 
 
 
