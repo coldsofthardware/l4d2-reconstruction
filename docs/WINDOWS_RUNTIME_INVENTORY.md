@@ -359,6 +359,30 @@ Inventoried the production end-saferoom checkpoint and level-transition code (`c
   - **Real production gameplay:** Physical `+use` (`E`) closing `prop_door_rotating_checkpoint`, `CPropDoorRotatingCheckpoint::OnDoorClosed()` -> `InfoChangelevel::OnCheckpointDoorClosed()`, `SPAWN_CHECKPOINT` / survivor containment validation, automatic `map_transition`, `Host_Changelevel`, `round_start*` + `mapspawn.nut` / `anv_mapfixes.nut` initialization, survivor/bot continuity (`survivors=4`, `hp=100`, `active_wep=weapon_pistol`, `left_safe=false`), and zero-retail post-transition module state.
   - **Still outside scope:** Autonomous full-chapter traversal/combat, carrying non-default mid-chapter loot/damaged HP states across transitions, and multiplayer client reconnect across `Host_Changelevel`.
 
+---
+
+## 16. Validated: Two-Player Multiplayer Chapter-Transition Continuity (`c1m1_hotel -> c1m2_streets`, `validate_mp_chapter_transition_windows.py`)
+
+Validated two-instance Windows zero-retail multiplayer chapter transition on `c1m1_hotel -> c1m2_streets` using `replacements/windows/validate_mp_chapter_transition_windows.py` (`server.dll` unchanged from `d4fcc45`: `8,926,720 B`, `sha256: 61ae83a4d24f5600e5e60bf969bcc983cb460ce15d6d404ae83a54ab0a9c681d`, **zero binary changes needed**):
+
+- **Setup path (LAN direct-connect, explicitly distinguished from lobby UI):**
+  - Host (`%TEMP%\l4d2-win-scratch-rt`): `WinHost` (`STEAM_1:1:19867136`, UDP `172.16.255.2:27015`), `+sv_lan 1 +map c1m1_hotel`.
+  - Client (`%TEMP%\l4d2-win-scratch-rt2`): `WinClient` (`STEAM_1:0:19867137`, UDP `172.16.255.2:27006`), `+connect 172.16.255.2:27015` on `c1m1_hotel` only (**zero manual `connect` after transition**).
+- **Exact multiplayer transition evidence (zero direct `changelevel`, zero manual reconnect):**
+  - Pre-transition (`c1m1_hotel`): `MP_CHAP_STATE tag=pre_move map=c1m1_hotel survivors=4 humans=2 host_hp=100 host_wep=weapon_pistol client_hp=100 client_wep=weapon_pistol`; all 4 survivors (`WinHost`, `WinClient`, 2 bots) positioned in end saferoom (`host=(1888,4574,1188)`, `client=(2112,4472,1188)`, `door_state=2`).
+  - Single real Win32 `SendInput` **`E`** (`+use`) on Host closed `checkpoint_entrance` -> **`Game Event Fired: map_transition`** -> **`---- Host_Changelevel ----`** -> **`Map: c1m2_streets`** loaded automatically on **BOTH** Host and Client (`VSCRIPT: Running mapspawn.nut` + `VSCRIPT: Running anv_mapfixes.nut` on both chapters).
+  - Post-transition session continuity (continuous userid `#6` and connection timer `00:33 -> 01:09`, zero disconnect/drop):
+    - Host `status`: `# 2 1 "WinHost" STEAM_1:1:19867136 01:26 33 0 active 20000 loopback` and `# 6 5 "WinClient" STEAM_1:0:19867137 01:09 79 0 active 20000 172.16.255.2:27006`.
+    - Client `status`: `# 2 1 "WinHost" STEAM_1:1:19867136 01:29 34 0 active 20000` and `# 6 5 "WinClient" STEAM_1:0:19867137 01:12 62 0 active 20000`.
+    - Survivor/bot state: `survivors=4 humans=2 host_hp=100 host_wep=weapon_pistol client_hp=100 client_wep=weapon_pistol left_safe=false`.
+  - **Post-transition Client -> Host movement replication on `c1m2_streets`:** Real Win32 `W` hold (`1.2s`) on Client displaced Client locally **`154.19` Hammer units** (`(2480.00, 5128.00, 510.03)` -> `(2396.79, 4998.19, 510.03)`) and replicated on Host server-side **`154.78` Hammer units** (`(2480, 5128, 448)` -> `(2396, 4998, 448)`).
+  - **Zero errors & post-transition dual Toolhelp zero-retail audits:** Host **`0` VScript / `0` sound / `0` crashes**, **`124` modules (`28` game, `0` retail)**; Client **`0` VScript / `0` sound / `0` crashes**, **`124` modules (`28` game, `0` retail)**.
+- **Evidence boundary & remaining gaps:**
+  - **Cheat-assisted:** `sv_cheats 1`, `god 1`, `sb_stop 1`, and server-side positioning of all 4 survivors into the `c1m1_hotel` end saferoom.
+  - **Real production behavior:** UDP listen-server multiplayer signon, real `+use` (`E`) checkpoint door closure, `InfoChangelevel` 4-survivor (2 human + 2 bot) containment check, `map_transition`, `Host_Changelevel`, automatic Client map transition without reconnect, continuous SteamID/userid/bot ownership, and post-transition Client -> Host movement replication.
+  - **Still outside scope:** Lobby-UI-originated session transition (vs LAN direct-connect), non-default mid-chapter loadout/damaged-HP carry across multiplayer transitions, and Linux two-instance multiplayer transition regression.
+
+
 
 
 
