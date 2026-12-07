@@ -1103,6 +1103,36 @@ All 4 modules were substituted simultaneously (no bisection required) via `repla
 - **X11 gameplay controls:** Mouse-look `yaw 154.99° -> 135.19°` (`77.66%` delta), WASD movement `pos (518.00, 5631.93) -> (416.03, 5690.22)` (`117.45` Hammer units, `87.57%` delta), primary fire (`94.01%` delta).
 - **Explicit validation limits:** Live multiplayer microphone voice chat (`vaudio_speex.so` over network), `.mp3` music stream playback through `libmpg123` (not triggered by `c1m1_hotel`), and physical speaker audio output (headless WSL2 `SDL_AUDIODRIVER=dummy`) remain unproven in this headless single-player environment.
 
+---
+
+## 32. Two-Instance Linux LAN / Listen-Server Multiplayer Validation (27-Binary Stack)
+
+### Linux `libsteam_api.so` Networking & Identity Inventory
+
+- Our Linux `libsteam_api.so` (`replacements/steam/steam_api_l4d2.cpp` + `steam_networking_l4d2.h` + `steam_platform_compat.h`) already compiles the full POSIX port of the Windows replacement surface:
+  - Per-process offline SteamID assignment via `L4D2_STEAM_ID` (`ISteamUser::GetSteamID()`).
+  - Offline auth tickets via `IssueOfflineAuthTicket` / `HandleBeginAuthSession` (`ISteamUser` + `ISteamGameServer`).
+  - `ISteamNetworking005` UDP transport (`L4D2Net::Transport`, binding UDP `43800+` for P2P + channel-7 legacy listen sockets).
+- **Zero engine or Steam replacement source fixes were required.** Two Linux multi-instance harness requirements were identified empirically:
+  1. Distinct `TMPDIR` per process (avoids `launcher/launcher.cpp:1075` single-instance lock collision on `$TMPDIR/source_engine_<crc>.lock`).
+  2. Connecting to the host's non-loopback local interface IP (`172.29.192.82:27015`) rather than `127.0.0.1:27015` (avoids `engine/net_ws.cpp:2302` `to.IsLocalhost()` internal loopback-queue shortcut when `net_usesocketsforloopback` is `0`).
+
+### Two-Instance Validation Evidence (`replacements/linux/validate_lan_mp_linux.py`, `+map c1m1_hotel`)
+
+- **Setup:** Two independent `hl2_linux` processes on separate Xvfb displays (`:96` Host, `:97` Client), separate `TMPDIR`, `SDL_AUDIODRIVER=dummy`, `depot_552/left4dead2/sound`, running the 27-binary 100%-source-built stack (`0` retail `depot_554` binaries).
+  - Host: `L4D2_STEAM_ID=76561198000000001`, UDP `0.0.0.0:27015` (SV) / `27005` (CL) / `43800` (Steam P2P), `+sv_lan 1 +sv_allow_lobby_connect_only 0 +map c1m1_hotel`.
+  - Client: `L4D2_STEAM_ID=76561198000000002`, `-clientport 27006 +connect 172.29.192.82:27015`.
+- **Connection & Auth:**
+  - Client logged `Connecting to public(172.29.192.82:27015)` -> `Connected to 172.29.192.82:27015` -> `Map: c1m1_hotel`, `Players: 2 (0 bots) / 4 humans`, `Redownloading all lightmaps`.
+  - Host logged `Client "(1)Survivor" connected (172.29.192.82:27006)` with zero kicks, zero disconnects, and `0` packet loss.
+- **Replicated Player State & Input Evidence:**
+  - Both Host and Client `status` listed both human players with distinct offline SteamIDs:
+    - `# 2 1 "Survivor" STEAM_1:1:19867136 active loopback`
+    - `# 6 5 "(1)Survivor" STEAM_1:0:19867137 active 172.29.192.82:27006`
+  - After injecting X11 click + `W` movement + primary fire on Client (`:97`), Client took over the Rochelle survivor bot: `# 3 "Rochelle" BOT` disappeared from **both** Host and Client `status`, Host logged `(1)Survivor unpaused the game`, and Client transitioned from observer `(556.14, 5504.90, 2862.00)` to active survivor `(461.95, 5692.89, 2910.03)`.
+- **Regression & Limits:** `0` VScript errors and `0` `Failed to load sound` warnings on both Host and Client. Live networked microphone voice transport (`vaudio_speex.so` over voice packets) and cross-host WAN/lobby matchmaking remain unproven in this single-host headless test.
+
+
 
 
 
