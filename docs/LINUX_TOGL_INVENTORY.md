@@ -1387,6 +1387,8 @@ Ported `replacements/windows/validate_carry_state_windows.py` to Linux as `repla
   - Client spawned facing saferoom wall at `(2304,5096,448)` (`0.92` Hammer units local displacement on `w`; unobstructed `c1m2_streets` Client -> Host movement replication already proven at `92.22`/`107.65` Hammer units in Section 41 and `54.50` Hammer units in Section 42).
   - Host: **`0` VScript / `0` sound / `0` crashes**, **`140` executable mappings (`27` game binaries, `0` retail)**; Client: **`0` VScript / `0` sound / `0` crashes**, **`140` executable mappings (`27` game binaries, `0` retail)**.
 - **Remaining gaps:** Dead-survivor 50-HP checkpoint respawn path (`playerchangelevel.cpp:1889`) and weapon upgrade-pack ammo (incendiary/explosive/laser).
+- **Cross-machine LAN discovery inventory & design (not yet implemented):** See `docs/LAN_DISCOVERY_DESIGN.md` for the full 2013 source trace, same-machine boundary inventory, host-authoritative UDP broadcast + TCP lobby transport design, fail-closed scope split, and Linux network-namespace / Windows-WSL2 cross-OS validation plan.
+
 
 
 
