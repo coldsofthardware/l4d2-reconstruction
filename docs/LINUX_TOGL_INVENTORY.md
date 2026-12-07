@@ -979,6 +979,38 @@ Extracting the retail 2021 `server.so` global registration block after `Script_G
   - Interactive X11 controls regression-verified in the same run (`yaw 154.99° -> 136.84°`, `pos (518.00, 5631.93) -> (416.03, 5690.22)`, primary fire + `94.13%` delta, `0` VScript errors).
 - **Explicit limitation:** Headless WSL2 with `SDL_AUDIODRIVER=dummy` proves asset lookup, WAV decoding, and SDL mixer channel submission, but cannot prove audible speaker output (requires a Linux host with physical/PulseAudio/PipeWire audio).
 
+---
+
+## 28. Temporary Linux Static Archive Inventory & Replacement Matrix
+
+### Pre-Replacement Inventory (All 20 Temporary `.a` Archives)
+
+Before this milestone, the Linux build scripts linked against **15 Valve-owned** prebuilt 2013 static archives (`lib/public/linux32/*.a`) and **5 upstream FOSS** prebuilt 2013 static archives (`lib/public/linux32/libbz2.a` + `lib/linux32/{libcurlssl,libssl,libcrypto,release/libz}.a`):
+
+| Archive | Prebuilt Size | Objects | Prebuilt SHA-256 (first 16) | Origin | Consumers | Replacement Strategy & Risk |
+|---|---:|---:|---|---|---|---|
+| `tier1.a` | `3,317,888 B` | 38 | `902af2717283a437` | Valve (`tier1/tier1.vpc`) | All 18 source `.so` modules | Source-build via `build_static_libs_linux.py` (Low) |
+| `tier2.a` | `2,074,300 B` | 21 | `57708fc7e201c05c` | Valve (`tier2/tier2.vpc`) | launcher, shaderapidx9, filesystem, materialsystem, engine, support6, game3 | Source-build via `build_static_libs_linux.py` (Low) |
+| `tier3.a` | `936,302 B` | 6 | `b3d6035bb7a51ec6` | Valve (`tier3/tier3.vpc`) | launcher, engine, support6, game3 | Source-build via `build_static_libs_linux.py` (Low) |
+| `mathlib.a` | `1,929,170 B` | 28 | `58653578baf3c28b` | Valve (`mathlib/mathlib.vpc`) | shaderapidx9, materialsystem, stdshader_dx9, engine, support6, game3 | Source-build via `build_static_libs_linux.py` (Low; also eliminates `__*_finite` legacy math refs) |
+| `appframework.a` | `1,127,720 B` | 5 | `7310ea7ca46fdf22` | Valve (`appframework/appframework.vpc`) | engine | Source-build via `build_static_libs_linux.py` (Low) |
+| `bitmap.a` | `1,586,818 B` | 14 | `642010605d66e3ae` | Valve (`bitmap/bitmap.vpc`) | shaderapidx9, materialsystem, engine, support6, client, server | Source-build via `build_static_libs_linux.py` with `overlay/bitmap/imageformat.cpp` (Low) |
+| `dmxloader.a` | `1,769,340 B` | 6 | `aca2e56ac0a1621f` | Valve (`dmxloader/dmxloader.vpc`) | engine, client, server | Source-build via `build_static_libs_linux.py` (Low) |
+| `vtf.a` | `482,532 B` | 3 | `a94797a3ea3e28b5` | Valve (`vtf/vtf.vpc`) | materialsystem, engine, vguimatsurface, client | Source-build via `build_static_libs_linux.py` (Low) |
+| `vpklib.a` | `457,674 B` | 2 | `ab832941ee2637f9` | Valve (`vpklib/vpklib.vpc`) | filesystem_stdio | Source-build with `-D_FILE_OFFSET_BITS=64` (Low) |
+| `shaderlib.a` | `297,290 B` | 4 | `243ad8e11a7a4687` | Valve (`materialsystem/shaderlib/shaderlib.vpc`) | materialsystem, stdshader_dx9 | Source-build via `build_static_libs_linux.py` (Low) |
+| `bonesetup.a` | `2,156,882 B` | 5 | `0a8bbeaa5b5ec704` | Valve (`bonesetup/bonesetup.vpc`) | client, server | Source-build via `build_static_libs_linux.py` (Low) |
+| `choreoobjects.a` | `2,212,538 B` | 6 | `d3df723a8c1008c7` | Valve (`choreoobjects/choreoobjects.vpc`) | client, server | Source-build via `build_static_libs_linux.py` (Low) |
+| `particles.a` | `9,347,806 B` | 10 | `35e221eef6db6731` | Valve (`particles/particles.vpc`) | client | Source-build via `build_static_libs_linux.py` (Low-Med) |
+| `particles_server.a` | `9,347,968 B` | 10 | `d8edd765b239b1f9` | Valve (`particles/particles.vpc`, `-DPARTICLES_SERVER`) | server | Source-build via `build_static_libs_linux.py` (Low-Med) |
+| `gcsdk.a` | `16,208,088 B` | 32 | `dd16a89b47946be8` | Valve (`gcsdk/gcsdk.vpc`) | matchmaking | Source-build if feasible; isolate if protobuf/MySQL deps block (Med) |
+| `libbz2.a` | `64,350 B` | 7 | `f6279906cc601e3a` | Upstream FOSS (bzip2) | shaderapidx9, engine | Dynamic Ubuntu `libbz2-dev:i386` (`-lbz2`) |
+| `libz.a` | `110,018 B` | — | `310d42f6cbff27e8` | Upstream FOSS (zlib) | engine | Dynamic Ubuntu `zlib1g-dev:i386` (`-lz`) |
+| `libcurlssl.a` | `474,906 B` | — | `587d12d2b067c47b` | Upstream FOSS (libcurl) | engine | Dynamic Ubuntu `libcurl4t64:i386` (`-l:libcurl.so.4`) |
+| `libssl.a` | `487,180 B` | — | `7f64ac07ed2892dd` | Upstream FOSS (OpenSSL) | engine | Dynamic Ubuntu `libssl-dev:i386` (`-lssl`) |
+| `libcrypto.a` | `2,788,376 B` | — | `d0f8991eb46afdfd` | Upstream FOSS (OpenSSL) | engine | Dynamic Ubuntu `libssl-dev:i386` (`-lcrypto`) |
+
+
 
 
 
