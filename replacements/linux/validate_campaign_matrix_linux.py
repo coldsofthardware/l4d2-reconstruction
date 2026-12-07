@@ -60,6 +60,70 @@ DEFAULT_MAPS = [
     ("The Last Stand", "c14m2_lighthouse", "finale"),
 ]
 
+# Remaining 42 intermediate and DLC official L4D2 campaign maps (57 total with DEFAULT_MAPS)
+REMAINING_MAPS = [
+    # Dead Center (intermediate)
+    ("Dead Center", "c1m2_streets", "mid"),
+    ("Dead Center", "c1m3_mall", "mid"),
+    # Dark Carnival (intermediate)
+    ("Dark Carnival", "c2m2_fairgrounds", "mid"),
+    ("Dark Carnival", "c2m3_coaster", "mid"),
+    ("Dark Carnival", "c2m4_barns", "mid"),
+    # Swamp Fever (intermediate)
+    ("Swamp Fever", "c3m2_swamp", "mid"),
+    ("Swamp Fever", "c3m3_shantytown", "mid"),
+    # Hard Rain (intermediate)
+    ("Hard Rain", "c4m2_sugarmill_a", "mid"),
+    ("Hard Rain", "c4m3_sugarmill_b", "mid"),
+    ("Hard Rain", "c4m4_milltown_b", "mid"),
+    # The Parish (intermediate)
+    ("The Parish", "c5m2_park", "mid"),
+    ("The Parish", "c5m3_cemetery", "mid"),
+    ("The Parish", "c5m4_quarter", "mid"),
+    # The Passing (intermediate)
+    ("The Passing", "c6m2_bedlam", "mid"),
+    # The Sacrifice (full DLC campaign)
+    ("The Sacrifice", "c7m1_docks", "start"),
+    ("The Sacrifice", "c7m2_barge", "mid"),
+    ("The Sacrifice", "c7m3_port", "finale"),
+    # No Mercy (intermediate + finale)
+    ("No Mercy", "c8m2_subway", "mid"),
+    ("No Mercy", "c8m3_sewers", "mid"),
+    ("No Mercy", "c8m4_interior", "mid"),
+    ("No Mercy", "c8m5_rooftop", "finale"),
+    # Crash Course (full DLC campaign)
+    ("Crash Course", "c9m1_alleys", "start"),
+    ("Crash Course", "c9m2_lots", "finale"),
+    # Death Toll (full DLC campaign)
+    ("Death Toll", "c10m1_caves", "start"),
+    ("Death Toll", "c10m2_drainage", "mid"),
+    ("Death Toll", "c10m3_ranchhouse", "mid"),
+    ("Death Toll", "c10m4_mainstreet", "mid"),
+    ("Death Toll", "c10m5_houseboat", "finale"),
+    # Dead Air (full DLC campaign)
+    ("Dead Air", "c11m1_greenhouse", "start"),
+    ("Dead Air", "c11m2_offices", "mid"),
+    ("Dead Air", "c11m3_garage", "mid"),
+    ("Dead Air", "c11m4_terminal", "mid"),
+    ("Dead Air", "c11m5_runway", "finale"),
+    # Blood Harvest (full DLC campaign)
+    ("Blood Harvest", "c12m1_hilltop", "start"),
+    ("Blood Harvest", "c12m2_traintunnel", "mid"),
+    ("Blood Harvest", "c12m3_bridge", "mid"),
+    ("Blood Harvest", "c12m4_barn", "mid"),
+    ("Blood Harvest", "c12m5_cornfield", "finale"),
+    # Cold Stream (full DLC campaign)
+    ("Cold Stream", "c13m1_alpinecreek", "start"),
+    ("Cold Stream", "c13m2_southpinestream", "mid"),
+    ("Cold Stream", "c13m3_memorialbridge", "mid"),
+    ("Cold Stream", "c13m4_cutthroatcreek", "finale"),
+]
+
+RETAIL_FORBIDDEN = (
+    "depot_551", "depot_550", "libmiles", "libbink", "libcef",
+    "chromehtml", "steamclient.so", "tier0_s.so", "vstdlib_s.so",
+)
+
 VSCRIPT_ERR_RE = re.compile(
     r"(AN ERROR HAS OCCURED|Squirrel.*error|the index '[^']+' does not exist|"
     r"SCRIPT ERROR|Error running script|COMPILE ERROR|runtime error)",
@@ -129,6 +193,9 @@ def run_single_map(worker_id: int, campaign: str, map_name: str, role: str, time
     boot_ok = False
     crashed = False
     exit_code = None
+    maps_total = 0
+    maps_game = 0
+    retail_hits = []
 
     try:
         time.sleep(1.0)
@@ -185,6 +252,23 @@ def run_single_map(worker_id: int, campaign: str, map_name: str, role: str, time
                 if proc.poll() is not None:
                     crashed = True
                     exit_code = proc.returncode
+                else:
+                    try:
+                        seen = set()
+                        for ln in Path(f"/proc/{proc.pid}/maps").read_text(errors="ignore").splitlines():
+                            parts = ln.split()
+                            if len(parts) >= 6 and "x" in parts[1]:
+                                p = parts[5]
+                                if p.startswith("/") and p not in seen:
+                                    seen.add(p)
+                                    maps_total += 1
+                                    low = p.lower()
+                                    if any(f in low for f in RETAIL_FORBIDDEN):
+                                        retail_hits.append(p)
+                                    if "/l4d2-linux-" in p:
+                                        maps_game += 1
+                    except Exception:
+                        pass
     finally:
         if proc is not None and proc.poll() is None:
             proc.terminate()
@@ -217,6 +301,7 @@ def run_single_map(worker_id: int, campaign: str, map_name: str, role: str, time
         if any(k in ln for k in ("Missing map", "Failed to load models/", "Error: Material \""))
     ]
     director_scripts = [ln.strip() for ln in lines if "VSCRIPT: Running" in ln]
+    anv_active = any("anv_mapfixes" in ln or "mapspawn" in ln for ln in lines)
     nextbot_active = any("NextBot tickrate" in ln or "Initiating" in ln for ln in lines)
     bots_active = len([ln for ln in lines if "BOT active" in ln])
     humans_active = len([ln for ln in lines if "STEAM_1:" in ln and "active" in ln])
@@ -236,17 +321,21 @@ def run_single_map(worker_id: int, campaign: str, map_name: str, role: str, time
         "missing_sound_count": len(snd_errs),
         "missing_asset_count": len(asset_errs),
         "director_scripts": director_scripts[:6],
+        "anv_or_mapspawn_active": anv_active,
         "nextbot_active": nextbot_active,
         "humans_active": humans_active,
         "bots_active": bots_active,
         "pos": last_pos,
+        "maps_total": maps_total,
+        "maps_game": maps_game,
+        "retail_hits": retail_hits,
     }
-    status_str = "PASS" if (boot_ok and not crashed and len(vscript_errs) == 0 and len(snd_errs) == 0) else "ISSUE"
+    status_str = "PASS" if (boot_ok and not crashed and len(vscript_errs) == 0 and len(snd_errs) == 0 and len(retail_hits) == 0) else "ISSUE"
     print(
         f"[{status_str}] {map_name:22s} ({campaign:14s}/{role:6s}) "
         f"boot={boot_ok} t={load_sec}s vscript_err={len(vscript_errs)} "
         f"snd_err={len(snd_errs)} bots={bots_active} humans={humans_active} "
-        f"nextbot={nextbot_active} pos={last_pos}",
+        f"nextbot={nextbot_active} anv={anv_active} maps={maps_total}/{maps_game}/ret={len(retail_hits)}",
         flush=True,
     )
     if vscript_errs:
@@ -258,14 +347,20 @@ def run_single_map(worker_id: int, campaign: str, map_name: str, role: str, time
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--maps", nargs="*", help="Subset of map names to run")
+    ap.add_argument("--remaining", action="store_true", help="Run the 42 remaining intermediate/DLC campaign maps")
+    ap.add_argument("--all", action="store_true", help="Run all 57 playable official L4D2 campaign maps")
     ap.add_argument("--workers", type=int, default=2, help="Parallel Xvfb workers")
     ap.add_argument("--timeout", type=float, default=180.0, help="Per-map boot timeout in seconds")
     args = ap.parse_args()
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     if args.maps:
-        known = {m: (c, r) for c, m, r in DEFAULT_MAPS}
+        known = {m: (c, r) for c, m, r in (DEFAULT_MAPS + REMAINING_MAPS)}
         targets = [(known.get(m, ("Custom", "map"))[0], m, known.get(m, ("Custom", "map"))[1]) for m in args.maps]
+    elif args.all:
+        targets = DEFAULT_MAPS + REMAINING_MAPS
+    elif args.remaining:
+        targets = REMAINING_MAPS
     else:
         targets = DEFAULT_MAPS
 
