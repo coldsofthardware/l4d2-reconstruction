@@ -382,6 +382,29 @@ Validated two-instance Windows zero-retail multiplayer chapter transition on `c1
   - **Real production behavior:** UDP listen-server multiplayer signon, real `+use` (`E`) checkpoint door closure, `InfoChangelevel` 4-survivor (2 human + 2 bot) containment check, `map_transition`, `Host_Changelevel`, automatic Client map transition without reconnect, continuous SteamID/userid/bot ownership, and post-transition Client -> Host movement replication.
   - **Still outside scope:** Lobby-UI-originated session transition (vs LAN direct-connect), non-default mid-chapter loadout/damaged-HP carry across multiplayer transitions, and Linux two-instance multiplayer transition regression.
 
+---
+
+## 17. Validated: Lobby-UI-Originated Session Continuity Across `Host_Changelevel` (`c1m1_hotel -> c1m2_streets`, `validate_lobby_chapter_transition_windows.py`)
+
+Validated full game-UI lobby-originated session & reservation continuity across `Host_Changelevel` (`c1m1_hotel -> c1m2_streets`) on the zero-retail Windows scratch runtimes using `replacements/windows/validate_lobby_chapter_transition_windows.py` (`server.dll` unchanged from `d4fcc45`: `8,926,720 B`, `sha256: 61ae83a4d24f5600e5e60bf969bcc983cb460ce15d6d404ae83a54ab0a9c681d`, **zero binary changes needed**):
+
+- **100% real game-UI lobby setup (zero `connect` commands anywhere):**
+  - Host (`WinHost STEAM_1:1:19867136`): `Play Campaign` -> `Play With Friends` -> `Create New Campaign Lobby` -> `Public Game` + `Local Server` -> `CREATE LOBBY`.
+  - Client (`WinClient STEAM_1:0:19867137`): `Play Campaign` -> `Quick Match` (production `CMatchSearcher` discovery & join).
+  - Host clicked `START THE GAME` -> both instances loaded `c1m1_hotel` on the lobby-reserved listen server (**`-> Reservation cookie 18400009f6c39b1: reason netsupport`**).
+- **Explicit proof boundary (`sv_cheats 0` production enforcement):**
+  - Verified live on the lobby-launched listen server: **`"sv_cheats" = "0"`** (production lobby security intentionally blocks `setpos`, `god`, and `script_execute`; we did NOT weaken production server rules). `CChangeChapterIssue::CanCallVote` (`terrorvoteissues.cpp:606`) also restricts `callvote ChangeChapter` to Survival/Scavenge modes.
+  - Because cheat-assisted saferoom teleportation is unavailable under `sv_cheats 0` and autonomous 5-floor traversal is an automation boundary (not a runtime/network/session failure), this harness triggers `Host_Changelevel` via the legitimate non-cheat Host console command `changelevel c1m2_streets` (while the real `+use` checkpoint-door -> `InfoChangelevel` -> `map_transition` -> `Host_Changelevel` trigger was already proven in Sections 15–16).
+- **Exact lobby-session continuity evidence across `Host_Changelevel` (zero manual reconnect):**
+  - Host `changelevel c1m2_streets` -> **`---- Host_Changelevel ----`** -> **`Map: c1m2_streets`** loaded automatically on **BOTH** Host and Client (`VSCRIPT: Running mapspawn.nut` + `VSCRIPT: Running anv_mapfixes.nut` on both chapters).
+  - Continuous SteamIDs, userids (`#2`, `#3`), and connection timers across map change (zero disconnect/drop/reservation rejection):
+    - Host `status`: `# 2 1 "WinHost" STEAM_1:1:19867136 00:22 -> 00:47 -> 00:55 active 20000 127.0.0.1:27005` + `# 3 2 "WinClient" STEAM_1:0:19867137 00:22 -> 00:47 -> 00:55 active 20000 172.16.255.2:27006`.
+    - Client `status`: `# 2 1 "WinHost" STEAM_1:1:19867136 00:24 -> 00:50 active 20000` + `# 3 2 "WinClient" STEAM_1:0:19867137 00:24 -> 00:49 active 20000`.
+  - **Post-transition Client replication on `c1m2_streets`:** Real Win32 `W` hold (`2.0s`) displaced Client **`100.26` Hammer units** (`(2479.41, 5051.72, 510.03)` -> `(2519.97, 4960.03, 510.03)`), and Client `say lobby_chap_trans_ok` replicated verbatim to Host (`WinClient :  lobby_chap_trans_ok`).
+  - **Zero errors & post-transition dual Toolhelp zero-retail audits:** Host **`0` VScript / `0` sound / `0` crashes**, **`124` modules (`28` game, `0` retail)**; Client **`0` VScript / `0` sound / `0` crashes**, **`124` modules (`28` game, `0` retail)**.
+- **Remaining gaps:** Autonomous unaided full-chapter traversal under `sv_cheats 0` to reach the end saferoom door in a live lobby session, and the matching Linux lobby-UI-originated transition regression.
+
+
 
 
 
