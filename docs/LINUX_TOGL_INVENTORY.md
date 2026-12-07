@@ -1219,6 +1219,47 @@ Ported the two Windows-proven Steam backend fixes (`StrCaseCmp` case-insensitive
   - **Two-instance LAN direct-connect (`replacements/linux/validate_lan_mp_linux.py`):** Passed (`host=True, client=True`, both `STEAM_1:1:19867136` and `STEAM_1:0:19867137` active on both sides, `Rochelle` bot takeover replicated, Client moved `275.61` Hammer units).
 - **Remaining fail-closed gaps:** WAN/internet matchmaking, `ISteamMatchmakingServers002` internet server browser queries, Steam friend invites (`InviteUserToLobby`), favorites/history, `ISteamUserStats` leaderboards/achievements, cloud/HTTP/workshop, and cross-machine WAN lobby discovery remain fail-closed/out of scope.
 
+---
+
+## 37. Broader Official Campaign-Map Runtime Matrix & Narrow VScript Parity Fixes (`validate_campaign_matrix_linux.py`)
+
+Inventoried all 57 official campaign `.bsp` maps mounted in the zero-retail Linux scratch runtime (`left4dead2/maps/`, `left4dead2_dlc1..3/maps/`, `update/maps/`) and executed an automated 15-map runtime matrix (`replacements/linux/validate_campaign_matrix_linux.py`) covering **all 5 base L4D2 campaigns (start + finale = 10 maps)** plus **The Passing (start + finale)**, **No Mercy (start)**, and **The Last Stand Anniversary update (start + finale)**.
+
+### Concrete VScript Failures Found & Fixed (Shared Windows/Linux Overlay)
+
+Initial matrix sweep booted `15 / 15` maps with `0` crashes (`NextBot` active on all `15 / 15`), exposing **2 concrete VScript errors** across all 15 maps:
+
+1. **`c2m5_concert` (`anv_maptrigs.nuc` line 116):** `AN ERROR HAS OCCURED [the index 'GetModelName' does not exist]` on `CBaseEntity` (`hndBadTrigger`).
+   - **Fix (`overlay/game/server/baseentity.h`, `overlay/game/server/baseentity.cpp`):** Added `CBaseEntity::ScriptGetModelName()` returning `STRING( GetModelName() )` and bound `"GetModelName"` in `BEGIN_ENT_SCRIPTDESC_ROOT( CBaseEntity, ... )`.
+2. **`c14m1_junkyard` (`anv_mapfixes.nuc` line 4614):** `AN ERROR HAS OCCURED [the index 'EntityOutputs' does not exist]`.
+   - **Fix (`overlay/game/server/entityoutputs_l4d2.h`, registered in `overlay/game/server/vscript_global_parity_l4d2.h`):** Implemented the shared L4D2 2020 `CScriptEntityOutputs` (`EntityOutputs`) singleton over `CBaseEntity::GetDataDescMap()`, `CBaseEntityOutput`, and `CEventAction` (`GetNumElements`, `GetOutputTable`, `HasOutput`, `HasAction`, `AddOutput`, `RemoveOutput`).
+
+- **Rebuilt 32-bit Linux `server.so` (`/var/tmp/l4d2-linux-game3/server.so`, installed to scratch only, not committed):**
+  - Size: **`21,124,072 B`**, `sha256: 5f22305c9bd6eff06fae6b1b7372d9060fbde3bf1758d08a0f94a588c1d4894f`, `0` unresolved symbols (`ldd -r`).
+
+### Per-Map Linux Campaign Runtime Matrix (Post-Fix)
+
+| Campaign | Map | Role | Boot | Load (s) | VScript Errors | Missing Sound | NextBot / Scripts |
+|---|---|---|---|---:|---:|---:|---|
+| Dead Center | `c1m1_hotel` | start | PASS | 107.6 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| Dead Center | `c1m4_atrium` | finale | PASS | 109.1 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| Dark Carnival | `c2m1_highway` | start | PASS | 79.0 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| Dark Carnival | `c2m5_concert` | finale | PASS | 94.2 | 0 (was 1) | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| Swamp Fever | `c3m1_plankcountry` | start | PASS | 89.5 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| Swamp Fever | `c3m4_plantation` | finale | PASS | 86.5 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| Hard Rain | `c4m1_milltown_a` | start | PASS | 82.0 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| Hard Rain | `c4m5_milltown_escape` | finale | PASS | 79.0 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| The Parish | `c5m1_waterfront` | start | PASS | 83.5 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| The Parish | `c5m5_bridge` | finale | PASS | 83.5 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| The Passing | `c6m1_riverbank` | start | PASS | 83.5 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| The Passing | `c6m3_port` | finale | PASS | 86.5 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| No Mercy | `c8m1_apartment` | start | PASS | 79.0 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| The Last Stand | `c14m1_junkyard` | start | PASS | 110.7 | 0 (was 1) | 1* | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+| The Last Stand | `c14m2_lighthouse` | finale | PASS | 76.0 | 0 | 0 | Active (`mapspawn.nut`, `anv_mapfixes.nut`) |
+
+- `*` **`c14m1_junkyard` sound warning:** `S_StartSound: Failed to load sound 'physics/metal/vehicle_rollover1.wav', file probably missing from disk/repository`. Verified across all mounted `*_dir.vpk` indices that `vehicle_rollover1` is absent from Valve's shipped L4D2 depot VPKs (stock Last Stand map asset reference, not a sound-pipeline defect).
+- **Remaining map-specific gaps:** Boot + mapspawn + Anniversary script initialization + NextBot activation are validated across all 15 maps (`0` crashes, `0` VScript errors); mid-map crescendo/finale trigger progressions (e.g., activating the concert stage, gas-can scavenge completion, bridge gauntlet escape), remaining intermediate maps, and deferred script methods not hit on spawn (`QueueSpeak`, `RushVictim`) remain outside this boot matrix.
+
 
 
 
