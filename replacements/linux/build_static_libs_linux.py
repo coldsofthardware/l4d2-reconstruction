@@ -22,10 +22,12 @@ JOBS = int(os.environ.get("JOBS", "8"))
 
 BASE_FLAGS = [
     "-m32", "-mstackrealign", "-fPIC", "-O2",
+    "-fvisibility=hidden", "-fno-delete-null-pointer-checks",
     "-fno-strict-aliasing", "-msse", "-msse2",
     "-fpermissive", "-w",
     "-DLINUX=1", "-D_LINUX=1", "-DPOSIX=1", "-D_POSIX=1",
     "-DGNUC=1", "-DCOMPILER_GCC=1", "-DNO_MALLOC_OVERRIDE=1",
+    "-D_DLL_EXT=.so", "-D_GLIBCXX_USE_CXX11_ABI=0",
     "-DLEFT4DEAD=1", "-DTERROR=1", "-DINFECTED=1",
     "-DUSE_SDL=1", "-DDX_TO_GL_ABSTRACTION=1", "-DGL_GLEXT_PROTOTYPES=1",
     "-D_FILE_OFFSET_BITS=64",

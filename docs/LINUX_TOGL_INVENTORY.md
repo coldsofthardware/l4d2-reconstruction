@@ -1010,6 +1010,21 @@ Before this milestone, the Linux build scripts linked against **15 Valve-owned**
 | `libssl.a` | `487,180 B` | — | `7f64ac07ed2892dd` | Upstream FOSS (OpenSSL) | engine | Dynamic Ubuntu `libssl-dev:i386` (`-lssl`) |
 | `libcrypto.a` | `2,788,376 B` | — | `d0f8991eb46afdfd` | Upstream FOSS (OpenSSL) | engine | Dynamic Ubuntu `libssl-dev:i386` (`-lcrypto`) |
 
+### Replacement Outcome — **20/20 Replaced (`0` Temporary Prebuilt `.a` Archives Remaining)**
+
+- **15/15 Valve static archives source-built** via `replacements/linux/build_static_libs_linux.py` into `/var/tmp/l4d2-linux-libs/` (with 4-line `iconv_t` fix in `overlay/tier1/strtools.cpp`):
+  - Key Linux compiler requirements discovered during validation:
+    1. `-fvisibility=hidden -D_DLL_EXT=.so -D_GLIBCXX_USE_CXX11_ABI=0` (prevents ELF symbol interposition of `tier1` globals/`InterfaceReg::s_pInterfaceRegs` across the 20 `.so` modules).
+    2. `-fno-delete-null-pointer-checks` (GCC 13 `-O2` otherwise deletes Valve's `if ( !this )` guard in `tier1/keyvalues.cpp:904`, which caused `KeyValues::FindKey` SIGSEGV in `matchmaking.so`).
+  - Source-built archive hashes (`0` failures): `tier1.a` (`655,632 B`, `710e5b4b5568f99e`), `tier2.a` (`306,906 B`, `880171c04f3fed3e`), `tier3.a` (`70,684 B`, `06ae5eafc184278e`), `mathlib.a` (`340,498 B`, `54a7b7b8d22684b9`), `appframework.a` (`162,360 B`, `8adc120e207eb7c0`), `bitmap.a` (`255,088 B`, `9659f1b93503ed69`), `dmxloader.a` (`223,176 B`, `d402af6fba9d04fe`), `vtf.a` (`94,880 B`, `de15ed676944498b`), `vpklib.a` (`78,776 B`, `7652bf017733710e`), `shaderlib.a` (`65,104 B`, `3b55f2b7cde9334d`), `bonesetup.a` (`188,038 B`, `6da7134151875817`), `choreoobjects.a` (`398,706 B`, `5a6278d48e9411cc`), `particles.a` (`1,727,648 B`, `3dea259f1dd868e8`), `particles_server.a` (`1,727,648 B`, `3dea259f1dd868e8`), `gcsdk.a` (`862,716 B`, `cf422fe16afac0d6`).
+- **5/5 upstream FOSS static archives replaced** with Ubuntu 24.04 i386 dynamic libraries (`-lbz2 -lz -l:libcurl.so.4 -lssl -lcrypto`), and all `-lsteam_api` links pointed to source-built `/var/tmp/l4d2-linux-steam/libsteam_api.so`.
+- **All 17 affected `.so` modules rebuilt (`0` unresolved symbols via `ldd -r` across all 20 binaries):**
+  - `libvstdlib.so` (`291,956 B`, `74c91bb014b4aee5`), `launcher.so` (`351,100 B`, `d818cacdcdef67ef`), `shaderapidx9.so` (`1,101,100 B`, `6f3f9606b6ecca63`), `filesystem_stdio.so` (`762,308 B`, `fb0e90151cdba63f`), `materialsystem.so` (`1,826,760 B`, `e4323846da2e23c1`), `stdshader_dx9.so` (`1,152,204 B`, `46bdb412b2577177`), `valve_avi.so` (`58,132 B`, `a44bca9f432612b5`), `engine.so` (`9,350,344 B`, `3957bbd84a3e21dc`), `inputsystem.so` (`161,252 B`, `42a11e4803334cb2`), `studiorender.so` (`1,019,152 B`, `9a9bf018eb5067cb`), `vgui2.so` (`517,492 B`, `2ec80109795381df`), `vguimatsurface.so` (`2,266,948 B`, `02d6cca4a60f9e95`), `soundemittersystem.so` (`346,484 B`, `2646f5972bec8be8`), `gameui.so` (`4,434,028 B`, `854d126c9ff725d8`), `matchmaking.so` (`1,253,424 B`, `1bdf67adf91c25cb`), `client.so` (`17,604,708 B`, `e3fd39730e27f159`), `server.so` (`21,118,336 B`, `cf96e4aeb3aa566e`).
+- **Full interactive regression PASS (`validate_gameplay_linux.py` on `+map c1m1_hotel`, `depot_552/left4dead2/sound`, `SDL_AUDIODRIVER=dummy`):**
+  - `Survivor unpaused the game` reached at `t=94.1s`; **0 VScript errors**; **0 `Failed to load sound` warnings** (`Sound Device: SDL`, `total_channels: 81`).
+  - X11 controls verified: mouse-look `yaw 154.99° -> 135.19°` (`80.39%` delta), WASD movement `pos (518.00, 5631.93) -> (416.03, 5690.22)` (`117.45` Hammer units, `85.74%` delta), primary fire (`94.46%` delta).
+
+
 
 
 
