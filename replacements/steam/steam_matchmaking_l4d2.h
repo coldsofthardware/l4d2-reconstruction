@@ -132,6 +132,52 @@ static std::string LobbyFilePath( uint64 lobbyID )
 #endif
 }
 
+static std::string PersonaFilePath( uint64 steamID )
+{
+	char buf[64];
+	L4D2_MM_SNPRINTF( buf, sizeof( buf ) - 1, "persona_%016llx.txt", (unsigned long long)steamID );
+	buf[sizeof( buf ) - 1] = 0;
+#ifdef _WIN32
+	return GetLobbiesDir() + "\\" + buf;
+#else
+	return GetLobbiesDir() + "/" + buf;
+#endif
+}
+
+static void RegisterLocalPersonaName( uint64 steamID, const char *name )
+{
+	if ( steamID == 0 || !name || !name[0] )
+		return;
+	EnsureDirExists( GetLobbiesDir() );
+	std::string path = PersonaFilePath( steamID );
+	FILE *f = fopen( path.c_str(), "wb" );
+	if ( f )
+	{
+		fwrite( name, 1, strlen( name ), f );
+		fclose( f );
+	}
+}
+
+static bool LookupPersonaName( uint64 steamID, std::string &out )
+{
+	if ( steamID == 0 )
+		return false;
+	std::string path = PersonaFilePath( steamID );
+	FILE *f = fopen( path.c_str(), "rb" );
+	if ( !f )
+		return false;
+	char buf[128];
+	size_t n = fread( buf, 1, sizeof( buf ) - 1, f );
+	fclose( f );
+	if ( n == 0 )
+		return false;
+	buf[n] = 0;
+	while ( n > 0 && ( buf[n - 1] == '\r' || buf[n - 1] == '\n' ) )
+		buf[--n] = 0;
+	out.assign( buf, n );
+	return !out.empty();
+}
+
 static std::string LobbyChatPath( uint64 lobbyID )
 {
 	char buf[64];
@@ -430,12 +476,24 @@ static void ListAllLobbyFiles( std::vector<std::string> &paths )
 #endif
 }
 
+static int StrCaseCmp( const char *a, const char *b )
+{
+	if ( !a && !b ) return 0;
+	if ( !a ) return -1;
+	if ( !b ) return 1;
+#ifdef _WIN32
+	return _stricmp( a, b );
+#else
+	return strcasecmp( a, b );
+#endif
+}
+
 static const char *FindLobbyDataVal( const LobbyState &st, const char *key )
 {
 	if ( !key ) return NULL;
 	for ( size_t i = 0; i < st.data.size(); ++i )
 	{
-		if ( st.data[i].key == key )
+		if ( StrCaseCmp( st.data[i].key.c_str(), key ) == 0 )
 			return st.data[i].val.c_str();
 	}
 	return NULL;
@@ -664,7 +722,7 @@ public:
 			for ( size_t f = 0; f < m_strFilters.size() && match; ++f )
 			{
 				const char *v = FindLobbyDataVal( st, m_strFilters[f].key.c_str() );
-				int cmpRes = v ? strcmp( v, m_strFilters[f].val.c_str() ) : -1;
+				int cmpRes = v ? StrCaseCmp( v, m_strFilters[f].val.c_str() ) : -1;
 				if ( !v && m_strFilters[f].cmp != k_ELobbyComparisonNotEqual )
 					match = false;
 				else if ( !EvalCmp( cmpRes, m_strFilters[f].cmp ) )
@@ -673,7 +731,12 @@ public:
 			for ( size_t f = 0; f < m_numFilters.size() && match; ++f )
 			{
 				const char *v = FindLobbyDataVal( st, m_numFilters[f].key.c_str() );
-				if ( !v ) { match = false; break; }
+				if ( !v )
+				{
+					if ( m_numFilters[f].cmp != k_ELobbyComparisonNotEqual )
+						match = false;
+					continue;
+				}
 				int iv = atoi( v );
 				int cmpRes = ( iv < m_numFilters[f].val ) ? -1 : ( ( iv > m_numFilters[f].val ) ? 1 : 0 );
 				if ( !EvalCmp( cmpRes, m_numFilters[f].cmp ) )

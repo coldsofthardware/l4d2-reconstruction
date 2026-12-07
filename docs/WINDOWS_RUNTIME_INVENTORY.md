@@ -241,6 +241,25 @@ Implemented a narrow, cross-platform local-filesystem lobby backend in our repla
   - Fail-closed: `ISteamMatchmakingServers002` WAN/internet server browser queries (`RequestInternetServerList`, etc.), `InviteUserToLobby`, Steam favorites/history (`GetFavoriteGame*`/`AddFavoriteGame`), `ISteamUserStats` leaderboards/achievements, cloud/HTTP/workshop.
   - Layer boundary: two-process offline lobby creation/enumeration/join/chat/game-server binding is proven at the `ISteamMatchmaking009` DLL ABI/callback boundary, and full two-instance gameplay is proven via LAN direct-connect; end-to-end automated VGUI menu driving through L4D2's "Play Online -> Create Campaign Lobby -> Start Game" UI panels remains unautomated.
 
+---
+
+## 11. Validated: End-to-End Game-Driven Windows UI Lobby -> Quick Match -> Start Game -> Active Multiplayer
+
+Extended validation from the ABI harness to **two live zero-retail `left4dead2.exe` instances** driven entirely through the real L4D2 VGUI menus (`replacements/windows/validate_lobby_ui_windows.py`), with **zero manual `connect ip` and zero prewritten lobby IDs**:
+
+- **Two narrow real-game backend fixes exposed by live `matchmaking.dll`:**
+  1. **Case-insensitive lobby data keys/values (`replacements/steam/steam_matchmaking_l4d2.h`):** Live `matchmaking.dll` publishes `Game:Mode=coop` (capital `M`), while `CMatchSearcher` filters on `Game:mode=coop` (lowercase `m`). Switching `FindLobbyDataVal` and `RequestLobbyList` string comparisons to case-insensitive `StrCaseCmp` (`_stricmp`/`strcasecmp`) and handling missing keys under `k_ELobbyComparisonNotEqual` enabled live `Quick Match` discovery immediately.
+  2. **Cross-process persona name lookup (`replacements/steam/steam_matchmaking_l4d2.h` + `steam_api_l4d2.cpp`):** Persisted `persona_<steamid>.txt` in `L4D2_STEAM_LOBBIES_DIR` so `ISteamFriends::GetFriendPersonaName(steamIDFriend)` returns the remote peer's actual name (`WinHost` / `WinClient`) inside the Campaign Lobby UI.
+- **Rebuilt Win32 artifact (scratch only; canonical `runtime\` untouched):**
+  - `steam_api.dll`: **`233,984 B`**, `sha256: eabe4a3648c3be5ca3092423698cb6bbc0d123a9d9fcee56bb7c57adf124290e` (MSVC 2010, zero warnings/errors).
+- **Exact game-driven UI flow & evidence (`replacements/windows/validate_lobby_ui_windows.py`):**
+  1. **Host (`WinHost`, `76561198000000001`):** Clicked `Play Campaign -> Play With Friends -> Create New Campaign Lobby -> Permissions: Public Game -> Server Type: Local Server -> Create Lobby`. Live `matchmaking.dll` created `lobby_018400009eba39b1.ini` (`991 B`, `type=2`, `Options:server=listen`, `Game:Mode=coop`, `Game:campaign=L4D2C1`).
+  2. **Client (`WinClient`, `76561198000000002`):** Clicked `Play Campaign -> Quick Match`. Production `CMatchSearcher` called `RequestLobbyList()`, discovered Host's lobby, joined it (`Members:numMachines=2`, `Members:numPlayers=2`, both SteamIDs in `lobby_018400009eba39b1.ini`), and completed **`1,259 B`** of real `matchmaking.dll` binary lobby chat handshake.
+  3. **Host clicked `START THE GAME`:** Host started listen server on `c1m1_hotel`; Client automatically connected via lobby reservation (`Connecting to public(172.16.255.2:27015)`, `RememberIPAddressForLobby: lobby 18400009eba39b1 from address 172.16.255.2:27015`); both loaded `c1m1_hotel` (`Redownloading all lightmaps` at `t=20.0s`).
+  4. **Active gameplay & replication:** Both Host and Client `status` listed `# 2 1 "WinHost" STEAM_1:1:19867136 active` and `# 3 2 "WinClient" STEAM_1:0:19867137 active` (`Ellis` + `Nick` bots); Client rooftop `W`-hold moved **`374.38` Hammer units** (`(585.86, 5597.71, 2911.52) -> (226.59, 5703.03, 2910.03)` at `yaw=165.72`); Host logged `WinClient unpaused the game` and Client's `say lobby_replication_ok` (note: L4D2 intentionally blocks `sv_cheats 1` on real lobby-launched listen servers).
+  5. **Regression & zero-retail runtime:** **`0` Host / `0` Client VScript errors**, **`0` `Failed to load sound`**, live 32-bit Toolhelp audit: **Host `125` modules (`30` non-OS, `0` retail `depot_551` hits)**, **Client `125` modules (`30` non-OS, `0` retail `depot_551` hits)**.
+- **Linux assessment:** The exact same two fixes (`StrCaseCmp` + `PersonaFilePath`) are 100% platform-clean and ready to cherry-pick onto `linux-togl-replacement` (`libsteam_api.so`); running the identical VGUI UI flow on Linux is feasible via `xvfb-run` + `xdotool` mouse clicks against two Linux instances, and the underlying `ISteamMatchmaking009` ABI/callback layer is already verified cross-platform.
+
 
 
 
