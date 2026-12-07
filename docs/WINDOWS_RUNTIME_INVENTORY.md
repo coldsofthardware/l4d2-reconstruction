@@ -455,7 +455,30 @@ Ported the Phase 1 LAN-only `ISteamMatchmaking009` backend (`replacements/steam/
   - `validate_lobby_ui_windows.py` (legacy file-mode Windows Game UI): **PASS** (`21.0s` load, `117.45` Hammer units, `chat_say=True`, `0` VScript/sound errors, `125` modules / `0` retail on both PIDs).
 - **Operational note & remaining limitations:**
   - **Multi-homed Windows Host `+ip`:** Passing `+ip <if_ip>` to a listen-server Host restricts `NS_SERVER` to that IP and prevents the Host's own local client from connecting to `127.0.0.1:27015`; leave `+ip` unset so `NS_SERVER` binds `0.0.0.0:27015`.
-  - **Remaining limitations:** Reverse cross-OS direction (WSL2 Linux Host -> Windows Client) was not separately exercised (Linux listen server requires `/etc/hosts` LAN IPv4 resolution as noted in `docs/LAN_DISCOVERY_DESIGN.md`); Windows Firewall was disabled in this VM (production Windows hosts need inbound allow rules for UDP `27045`, ephemeral TCP lobby port or `L4D2_LAN_MM_TCP_PORT`, and UDP `27015`); Phase 2 `ISteamMatchmakingServers002::RequestLANServerList` (`A2S_INFO`) remains optional/unimplemented.
+  - **Remaining limitations:** Windows Firewall was disabled in this VM (production Windows hosts need inbound allow rules for UDP `27045`, ephemeral TCP lobby port or `L4D2_LAN_MM_TCP_PORT`, and UDP `27015`); Phase 2 `ISteamMatchmakingServers002::RequestLANServerList` (`A2S_INFO`) remains optional/unimplemented.
+
+---
+
+## 20. Validated: Reverse Cross-OS LAN Quick Match — WSL2 Linux Host (`172.29.192.82`) -> Windows Client (`172.29.192.1`) (`validate_lan_lobby_linux_host_win_client.py`)
+
+Closed the reverse cross-OS direction AND caught/fixed a real Winsock2 non-blocking `connect()` compatibility bug in `replacements/steam/steam_lan_matchmaking.h`:
+
+- **Real Winsock2 Compatibility Fix (`steam_lan_matchmaking.h`):**
+  - On Winsock2, calling `send()`/`recv()` on a non-blocking TCP socket while `connect()` is still in progress across a real remote peer returns `WSAENOTCONN` (`10057`), not `WSAEWOULDBLOCK` (`10035`), which previously caused `FlushTx()` to close the socket before the 3-way handshake completed.
+  - Added `m_clientConnecting` state in `ConnectClientTcp()` / `PollClientTcp()` that completes non-blocking TCP connect cleanly via `select(..., &wfds, &efds, &tv0)` + `getsockopt(..., SOL_SOCKET, SO_ERROR, ...)` before calling `FlushTx()`/`DrainRx()`.
+  - Rebuilt Win32 `steam_api.dll` (MSVC 2010 `/O2 /MT`, zero warnings): **`266,240` bytes**, `sha256: e7bce17b914dd9e4028d2a6f4a9e550366d2ae3f9337047795e60e4ac13cfa15`.
+- **Host `/etc/hosts` Configuration (zero engine edits):**
+  - Stock WSL2/Debian/Ubuntu `/etc/hosts` maps `$(hostname)` (`devinbox`) to `127.0.1.1`. The harness temporarily mapped `172.29.192.82 devinbox.localdomain devinbox` in `/etc/hosts` (restored verbatim in `finally:`), so `engine.so` `NET_GetLocalAddress()` advertised `172.29.192.82:27015` while binding `0.0.0.0:27015`. Required on real Linux listen-server hosts whenever `/etc/hosts` maps `$(hostname)` to `127.0.1.1`.
+- **Full Live Reverse Cross-OS Game-UI Evidence (`L4D2_LAN_MM_MODE=lan_only`, `linux_host_lobby_files=0`, `win_client_lobby_files=0`, zero manual `connect`, zero `L4D2_LAN_BROADCAST_IP` override):**
+  - WSL2 Linux Host (`hl2_linux`, `172.29.192.82`, Xvfb `:94`) created Public + Local Server lobby via real X11 UI -> Windows Client (`left4dead2.exe`, `172.29.192.1`) auto-discovered it via Win32 `WSAIoctl(SIO_GET_INTERFACE_LIST)` directed broadcast + real Win32 UI `Play Campaign -> Quick Match` -> Linux Host clicked `START THE GAME` -> both loaded `c1m1_hotel` (`60.0s`).
+  - Live `status` on BOTH OSes confirmed active session continuity:
+    - Linux Host `status`: `# 2 1 "LinuxRevHost" STEAM_1:1:19867436 00:36 active 127.0.0.1:27005` + `# 3 2 "WinRevClient" STEAM_1:0:19867437 00:36 active 172.29.192.1:27006`.
+    - Windows Client `status`: `# 2 1 "LinuxRevHost" STEAM_1:1:19867436 00:35 active` + `# 3 2 "WinRevClient" STEAM_1:0:19867437 00:35 active`.
+  - Windows Client `W` movement displacement: **`2433.84` Hammer units**, `say rev_crossos_lan_ok` replicated to Linux Host (`chat_rep=True`), **`0` VScript / `0` sound / `0` crash errors** on BOTH OSes.
+  - Dual zero-retail audits: Linux Host `/proc/<pid>/maps` **`140` mappings (`27` game, `0` retail)** + Windows Client Toolhelp **`125` modules (`29` game, `0` retail)**.
+  - **WSL2 `eth0` `AF_PACKET` capture:** `1` UDP `L4D2_LAN_QUERY` (`172.29.192.1:54750 -> 172.29.207.255:27045`, `ttl=1`, `16 B`), `1` UDP `L4D2_LAN_OFFER` (`172.29.192.82:27045 -> 172.29.192.1:54750`, `ttl=1`, `837 B`), **`58` TCP `L4TC` frames** (`172.29.192.1:60873 <-> 172.29.192.82:38345`), **`1` UDP `C2S_CONNECT`** (`172.29.192.1 -> 172.29.192.82:27015`), and **`870` Client->Host + `396` Host->Client UDP game packets**.
+- **Post-Rebuild Regressions:** `validate_lan_matchmaking_windows.py` (`win_lan_only_abi`, `win_file_only_regression`, forward Cross-OS ABI) + reverse Cross-OS ABI (`LinH -> WinC`): **ALL PASS (`0` regressions)**.
+
 
 
 
