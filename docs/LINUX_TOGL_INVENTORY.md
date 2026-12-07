@@ -1196,6 +1196,29 @@ Ported the exact same cross-platform offline lobby backend (`replacements/steam/
   - Verified `ISteamMatchmakingServers::RequestInternetServerList()` fails closed (`NULL`).
 - **Remaining fail-closed surfaces & layer boundary:** Matches Windows — WAN/internet server browser queries, Steam favorites/history, `InviteUserToLobby`, `ISteamUserStats` leaderboards/achievements, and cloud/HTTP/workshop remain fail-closed; end-to-end automated VGUI menu driving through L4D2's "Play Online -> Create Campaign Lobby -> Start Game" UI panels remains unautomated.
 
+---
+
+## 36. Game-Driven Linux UI Lobby Creation, Quick Match Discovery/Join, & Listen-Server Session (`validate_lobby_ui_linux.py`)
+
+Ported the two Windows-proven Steam backend fixes (`StrCaseCmp` case-insensitive lobby key/filter matching + missing-key `k_ELobbyComparisonNotEqual` handling, and cross-process `persona_<steamid>.txt` persistence/lookup in `replacements/steam/steam_matchmaking_l4d2.h` and `replacements/steam/steam_api_l4d2.cpp`) with zero platform divergence beyond `_stricmp`/`strcasecmp`, plus one narrow Linux-only VGUI mouse-click bitmask fix discovered via GDB during live X11 automation:
+
+- **Rebuilt 32-bit Linux `libsteam_api.so` (`/var/tmp/l4d2-linux-steam/libsteam_api.so`, not committed):**
+  - Size: **`293,756 B`**, `sha256: 2e16551ce228c6e9ea49dd9a2605144ad4670fafd575c7ec0354af08d06df6b7`, `583` exported Steam symbols, `0` unresolved symbols (`ldd -r`).
+- **Narrow Linux VGUI mouse-click fix (`overlay/vgui2/vgui_controls/button.cpp`):**
+  - Live GDB traces on `hl2_linux` showed `HybridButton::OnMousePressed` -> `Button::OnMousePressed` -> `Button::OnMouseReleased` firing without reaching `Button::DoClick()`.
+  - Root cause: `vgui2/vgui_controls/button.cpp` shifted a signed 32-bit `1` by `MOUSE_LEFT + 1` (`107 + 1 = 108`) in `1<<((int)(code+1))`, which is undefined behavior in C++ and was compiled by GCC on Linux into a zero/mismatching click mask (breaking VGUI button clicks under X11/SDL2).
+  - Fix: replaced all three `1<<((int)(code+1))` sites with `(int)(1u << (((unsigned)(code + 1)) & 31u))` and rebuilt the static-`vgui_controls.a` consumers (`engine.so`, `gameui.so`, `vgui2.so`, `vguimatsurface.so`, `inputsystem.so`, `studiorender.so`, `soundemittersystem.so`) into the scratch runtime (not committed).
+- **Real game-driven Linux UI validation (`replacements/linux/validate_lobby_ui_linux.py`, two live zero-retail `hl2_linux` instances under `Xvfb` `:96`/`:97` + `xdotool`, zero manual `connect`, zero prewritten lobby IDs):**
+  1. **Host UI (`LinuxHost`, `L4D2_STEAM_ID=76561198000000001`):** `Play Campaign -> Play With Friends -> Create New Campaign Lobby -> Permissions: Public Game -> Server Type: Local Server -> Create Lobby` created `lobby_018400009edee9b1.ini` (`991 B`, `type=2`, `System:access=public`, `Game:campaign=L4D2C1`, `Options:server=listen`).
+  2. **Client UI (`LinuxClient`, `L4D2_STEAM_ID=76561198000000002`):** `Play Campaign -> Quick Match` ran production `CMatchSearcher` discovery and joined Host's lobby (`both_members=True`, `Members:numMachines=2`, `Members:numPlayers=2`, `Members:numSlots=4`, `Game:Mode=coop`), completing **`1,265 B`** of real `matchmaking.so` binary lobby chat handshake.
+  3. **Host UI `START THE GAME`:** Host launched the `c1m1_hotel` listen server; Client connected automatically via lobby reservation (`Connecting to public(127.0.1.1:27015)`, `RememberIPAddressForLobby: lobby 18400009edee9b1 from address 127.0.0.1:27015`); both loaded `c1m1_hotel` (`118.1 s`).
+  4. **Active multiplayer & replication:** Both Host and Client `status` listed `# 2 1 "LinuxHost" STEAM_1:1:19867136 active` and `# 3 2 "LinuxClient" STEAM_1:0:19867137 active` (`Rochelle` + `Nick` bots); Client `W`-hold moved **`2,432.81` Hammer units** (`(599.00, 5710.00, 2842.00) -> (2782.52, 6782.76, 2800.23)`); Host logged `LinuxClient unpaused the game` (`unpaused=True`) and Client's `say lobby_replication_ok` (`chat_say=True`).
+  5. **VScript, sound, & live `/proc/<pid>/maps` audit:** **`0` Host / `0` Client VScript errors**, **`0` Host / `0` Client `Failed to load sound`**, and **`0` retail executable binary mappings** in both instances (`Host: exec_maps=140, game_bins=27, retail=0`; `Client: exec_maps=140, game_bins=27, retail=0`).
+- **Linux regressions with rebuilt `libsteam_api.so` + scratch modules:**
+  - **Offline matchmaking ABI harness (`replacements/steam/validate_matchmaking_linux.py`):** `ALL TWO-PROCESS LINUX OFFLINE MATCHMAKING LOBBY TESTS PASSED` (`remaining lobby files: 0`).
+  - **Two-instance LAN direct-connect (`replacements/linux/validate_lan_mp_linux.py`):** Passed (`host=True, client=True`, both `STEAM_1:1:19867136` and `STEAM_1:0:19867137` active on both sides, `Rochelle` bot takeover replicated, Client moved `275.61` Hammer units).
+- **Remaining fail-closed gaps:** WAN/internet matchmaking, `ISteamMatchmakingServers002` internet server browser queries, Steam friend invites (`InviteUserToLobby`), favorites/history, `ISteamUserStats` leaderboards/achievements, cloud/HTTP/workshop, and cross-machine WAN lobby discovery remain fail-closed/out of scope.
+
 
 
 

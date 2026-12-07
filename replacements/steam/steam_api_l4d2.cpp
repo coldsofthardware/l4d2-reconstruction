@@ -590,14 +590,14 @@ public:
 class CSteamFriendsOffline : public ISteamFriends
 {
 public:
-	virtual const char * GetPersonaName(  ) { SteamTraceMethod( "ISteamFriends", "GetPersonaName" ); return GetLocalPersonaName(); }
+	virtual const char * GetPersonaName(  ) { SteamTraceMethod( "ISteamFriends", "GetPersonaName" ); const char *n = GetLocalPersonaName(); L4D2OfflineMM::RegisterLocalPersonaName( GetLocalSteamID().ConvertToUint64(), n ); return n; }
 	virtual SteamAPICall_t SetPersonaName( const char *pchPersonaName ) { SteamTraceMethod( "ISteamFriends", "SetPersonaName" ); return 0; }
 	virtual EPersonaState GetPersonaState(  ) { SteamTraceMethod( "ISteamFriends", "GetPersonaState" ); return k_EPersonaStateOnline; }
 	virtual int GetFriendCount( int iFriendFlags ) { SteamTraceMethod( "ISteamFriends", "GetFriendCount" ); return 0; }
 	virtual CSteamID GetFriendByIndex( int iFriend, int iFriendFlags ) { SteamTraceMethod( "ISteamFriends", "GetFriendByIndex" ); return CSteamID(); }
 	virtual EFriendRelationship GetFriendRelationship( CSteamID steamIDFriend ) { SteamTraceMethod( "ISteamFriends", "GetFriendRelationship" ); return (EFriendRelationship)0; }
 	virtual EPersonaState GetFriendPersonaState( CSteamID steamIDFriend ) { SteamTraceMethod( "ISteamFriends", "GetFriendPersonaState" ); return k_EPersonaStateOffline; }
-	virtual const char * GetFriendPersonaName( CSteamID steamIDFriend ) { SteamTraceMethod( "ISteamFriends", "GetFriendPersonaName" ); return GetLocalPersonaName(); }
+	virtual const char * GetFriendPersonaName( CSteamID steamIDFriend ) { SteamTraceMethod( "ISteamFriends", "GetFriendPersonaName" ); if ( steamIDFriend == GetLocalSteamID() ) { const char *n = GetLocalPersonaName(); L4D2OfflineMM::RegisterLocalPersonaName( steamIDFriend.ConvertToUint64(), n ); return n; } std::string found; if ( L4D2OfflineMM::LookupPersonaName( steamIDFriend.ConvertToUint64(), found ) ) return L4D2OfflineMM::g_OfflineMM.InternReturn( found ); return GetLocalPersonaName(); }
 	virtual bool GetFriendGamePlayed( CSteamID steamIDFriend, FriendGameInfo_t *pFriendGameInfo ) { SteamTraceMethod( "ISteamFriends", "GetFriendGamePlayed" ); return false; }
 	virtual const char * GetFriendPersonaNameHistory( CSteamID steamIDFriend, int iPersonaName ) { SteamTraceMethod( "ISteamFriends", "GetFriendPersonaNameHistory" ); return NULL; }
 	virtual bool HasFriend( CSteamID steamIDFriend, int iFriendFlags ) { SteamTraceMethod( "ISteamFriends", "HasFriend" ); return false; }
