@@ -37,7 +37,9 @@ COMMON_CXXFLAGS=(
   -I/usr/include/x86_64-linux-gnu
 )
 
-LIB_DIR="$SRC_ROOT/lib/public/linux32"
+LIB_DIR="${LIB_DIR:-/var/tmp/l4d2-linux-libs}"
+CORE_DIR="${CORE_DIR:-/var/tmp/l4d2-linux-core}"
+STEAM_LIB_DIR="${STEAM_LIB_DIR:-/var/tmp/l4d2-linux-steam}"
 
 build_launcher() {
   echo "=== Building launcher.so (TOGL_ABI=$TOGL_ABI) ==="
@@ -75,7 +77,7 @@ build_launcher() {
     -Wl,--start-group \
     "$LIB_DIR/tier2.a" "$LIB_DIR/tier3.a" "$LIB_DIR/tier1.a" \
     -Wl,--end-group \
-    -L"$TOGL_DIR" -L"$LIB_DIR" \
+    -L"$TOGL_DIR" -L"$CORE_DIR" -L"$STEAM_LIB_DIR" \
     -ltogl -ltier0 -lvstdlib -lsteam_api -l:libSDL2-2.0.so.0 -ldl -lpthread -lm -lrt
   echo "Built: $OUT_DIR/launcher.so"
   sha256sum "$OUT_DIR/launcher.so"
@@ -139,10 +141,10 @@ build_shaderapidx9() {
     -o "$OUT_DIR/shaderapidx9.so" \
     "${OBJS[@]}" "$COMPAT_OBJ" \
     -Wl,--start-group \
-    "$LIB_DIR/bitmap.a" "$LIB_DIR/mathlib.a" "$LIB_DIR/tier2.a" "$LIB_DIR/tier1.a" "$LIB_DIR/libbz2.a" \
+    "$LIB_DIR/bitmap.a" "$LIB_DIR/mathlib.a" "$LIB_DIR/tier2.a" "$LIB_DIR/tier1.a" \
     -Wl,--end-group \
-    -L"$TOGL_DIR" -L"$LIB_DIR" \
-    -ltogl -ltier0 -lvstdlib -l:libSDL2-2.0.so.0 -ldl -lpthread -lm -lrt
+    -L"$TOGL_DIR" -L"$CORE_DIR" \
+    -ltogl -ltier0 -lvstdlib -lbz2 -l:libSDL2-2.0.so.0 -ldl -lpthread -lm -lrt
   echo "Built: $OUT_DIR/shaderapidx9.so"
   sha256sum "$OUT_DIR/shaderapidx9.so"
 }

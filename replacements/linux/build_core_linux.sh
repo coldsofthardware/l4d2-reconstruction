@@ -134,7 +134,7 @@ build_vstdlib() {
   done
   [ "$FAIL" -eq 0 ] || { echo "vstdlib compilation failed in $FAIL file(s)."; return 1; }
 
-  local LIB_DIR="$SRC_ROOT/lib/public/linux32"
+  local LIB_DIR="${LIB_DIR:-/var/tmp/l4d2-linux-libs}"
   echo "Linking $OUT_DIR/libvstdlib.so ..."
   g++ -m32 -shared -fPIC -mstackrealign \
     -Wl,-soname,libvstdlib.so \

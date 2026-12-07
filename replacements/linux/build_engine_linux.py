@@ -15,8 +15,8 @@ CORE_DIR = sys.argv[2] if len(sys.argv) > 2 else "/var/tmp/l4d2-linux-core"
 OUT_DIR = sys.argv[3] if len(sys.argv) > 3 else "/var/tmp/l4d2-linux-engine"
 JOBS = int(os.environ.get("JOBS", "8"))
 
-LIB_DIR = os.path.join(SRC_ROOT, "lib", "public", "linux32")
-LIB32_DIR = os.path.join(SRC_ROOT, "lib", "linux32")
+LIB_DIR = os.environ.get("LIB_DIR", "/var/tmp/l4d2-linux-libs")
+STEAM_LIB_DIR = os.environ.get("STEAM_LIB_DIR", "/var/tmp/l4d2-linux-steam")
 TOGL_DIR = os.path.join(REPO_ROOT, "replacements", "togl")
 COMPAT_C = os.path.join(TOGL_DIR, "glibc_finite_compat.c")
 
@@ -194,14 +194,10 @@ def main():
         os.path.join(LIB_DIR, "tier2.a"),
         os.path.join(LIB_DIR, "tier3.a"),
         os.path.join(LIB_DIR, "vtf.a"),
-        os.path.join(LIB_DIR, "libbz2.a"),
-        os.path.join(LIB32_DIR, "libcurlssl.a"),
-        os.path.join(LIB32_DIR, "libssl.a"),
-        os.path.join(LIB32_DIR, "libcrypto.a"),
-        os.path.join(LIB32_DIR, "release", "libz.a"),
         "-Wl,--end-group",
-        f"-L{CORE_DIR}", f"-L{LIB_DIR}",
+        f"-L{CORE_DIR}", f"-L{STEAM_LIB_DIR}",
         "-ltier0", "-lvstdlib", "-lsteam_api",
+        "-lbz2", "-lz", "-l:libcurl.so.4", "-lssl", "-lcrypto",
         "-l:libSDL2-2.0.so.0", "-lopenal", "-ljpeg", "-ldl", "-lpthread", "-lm", "-lrt",
     ]
     subprocess.check_call(link_cmd)

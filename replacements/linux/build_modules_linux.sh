@@ -8,7 +8,7 @@ CORE_DIR="${2:-/var/tmp/l4d2-linux-core}"
 OUT_DIR="${3:-/var/tmp/l4d2-linux-modules}"
 TARGET="${TARGET:-all}" # filesystem_stdio | materialsystem | stdshader_dx9 | all
 
-LIB_DIR="$SRC_ROOT/lib/public/linux32"
+LIB_DIR="${LIB_DIR:-/var/tmp/l4d2-linux-libs}"
 TOGL_DIR="$REPO_ROOT/replacements/togl"
 COMPAT_C="$TOGL_DIR/glibc_finite_compat.c"
 

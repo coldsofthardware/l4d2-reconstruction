@@ -17,8 +17,8 @@ ENG_DIR = os.environ.get("ENG_DIR", "/var/tmp/l4d2-linux-engine")
 OUT_DIR = os.environ.get("OUT_DIR", "/var/tmp/l4d2-linux-game3")
 JOBS = int(os.environ.get("JOBS", "8"))
 TARGETS = os.environ.get("TARGETS", "matchmaking,client,server").split(",")
-LIB_DIR = os.path.join(SRC_ROOT, "lib/public/linux32")
-STEAM_LIB_DIR = LIB_DIR
+LIB_DIR = os.environ.get("LIB_DIR", "/var/tmp/l4d2-linux-libs")
+STEAM_LIB_DIR = os.environ.get("STEAM_LIB_DIR", "/var/tmp/l4d2-linux-steam")
 
 os.makedirs(OUT_DIR, exist_ok=True)
 os.makedirs(os.path.join(OUT_DIR, "obj"), exist_ok=True)

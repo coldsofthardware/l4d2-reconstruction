@@ -25,7 +25,8 @@ OUT_DIR = sys.argv[4] if len(sys.argv) > 4 else "/var/tmp/l4d2-linux-support6"
 JOBS = int(os.environ.get("JOBS", "8"))
 TARGETS = os.environ.get("TARGETS", "all").split(",")
 
-LIB_DIR = os.path.join(SRC_ROOT, "lib", "public", "linux32")
+LIB_DIR = os.environ.get("LIB_DIR", "/var/tmp/l4d2-linux-libs")
+STEAM_LIB_DIR = os.environ.get("STEAM_LIB_DIR", "/var/tmp/l4d2-linux-steam")
 TOGL_DIR = os.path.join(REPO_ROOT, "replacements", "togl")
 COMPAT_C = os.path.join(TOGL_DIR, "glibc_finite_compat.c")
 
@@ -134,14 +135,14 @@ def link_so(name: str, objs: list, compat_obj: str, archives: list, dyn_libs: li
         "-o", out_so,
     ] + objs + [compat_obj, "-Wl,--start-group"] + archives + [
         "-Wl,--end-group",
-        f"-L{CORE_DIR}", f"-L{LIB_DIR}",
+        f"-L{CORE_DIR}", f"-L{STEAM_LIB_DIR}",
         "-ltier0", "-lvstdlib",
     ] + dyn_libs + ["-ldl", "-lpthread", "-lm", "-lrt"]
     subprocess.check_call(cmd)
     sz = os.path.getsize(out_so)
     sha = subprocess.check_output(["sha256sum", out_so], text=True).split()[0]
     env = os.environ.copy()
-    env["LD_LIBRARY_PATH"] = f"{CORE_DIR}:{LIB_DIR}"
+    env["LD_LIBRARY_PATH"] = f"{CORE_DIR}:{STEAM_LIB_DIR}"
     ldd_out = subprocess.run(["ldd", "-r", out_so], env=env, capture_output=True, text=True)
     bad = [l for l in (ldd_out.stdout + ldd_out.stderr).splitlines() if "undefined symbol" in l or "not found" in l]
     print(f"LINKED {name}.so: {sz} B | sha256={sha} | unresolved={len(bad)}", flush=True)
