@@ -20,6 +20,7 @@ MOD_DIR="${MOD_DIR:-/var/tmp/l4d2-linux-modules}"
 ENG_DIR="${ENG_DIR:-/var/tmp/l4d2-linux-engine}"
 SUP6_DIR="${SUP6_DIR:-/var/tmp/l4d2-linux-support6}"
 RUNTIME4_DIR="${RUNTIME4_DIR:-/var/tmp/l4d2-linux-runtime4}"
+VAUDIO_DIR="${VAUDIO_DIR:-/var/tmp/l4d2-linux-vaudio}"
 GAME3_DIR="${GAME3_DIR:-/var/tmp/l4d2-linux-game3}"
 STEAM_DIR="${STEAM_DIR:-/var/tmp/l4d2-linux-steam}"
 SCRATCH="${SCRATCH:-/var/tmp/l4d2-linux-stack18}"
@@ -94,6 +95,14 @@ for m in datacache.so scenefilecache.so vscript.so vphysics.so; do
     cp "$RUNTIME4_DIR/$m" "$SCRATCH/bin/$m"
   fi
 done
+for m in vaudio_speex.so vaudio_miles.so; do
+  if [ -f "$VAUDIO_DIR/$m" ]; then
+    rm -f "$SCRATCH/bin/$m"
+    cp "$VAUDIO_DIR/$m" "$SCRATCH/bin/$m"
+  fi
+done
+# Proprietary Miles runtime is no longer needed once vaudio_miles.so uses libmpg123
+rm -f "$SCRATCH/bin/libmiles.so"
 
 # Substitute the 3 source-built left4dead2/bin/ game modules
 rm -f "$SCRATCH/left4dead2/bin/matchmaking.so" \

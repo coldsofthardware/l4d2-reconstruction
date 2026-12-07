@@ -1077,6 +1077,33 @@ All 4 modules were substituted simultaneously (no bisection required) via `repla
 - **X11 gameplay controls & IVP physics:** Mouse-look `yaw 154.99° -> 135.19°` (`79.40%` delta), WASD movement `pos (518.00, 5631.93, 2911.72) -> (416.03, 5690.22, 2910.03)` (`117.45` Hammer units, `83.82%` delta), primary fire (`94.74%` delta).
 - **Live `/proc/13831/maps` audit:** All **25** core engine/game/launcher/support/runtime binaries resolved to `/var/tmp/l4d2-linux-stack18/...` (source-built). The only retail `depot_554/bin/` libraries mapped at runtime were the 3 optional audio/voice codec plugins (`vaudio_miles.so`, `libmiles.so`, `vaudio_speex.so`).
 
+---
+
+## 31. Elimination of Final Retail Audio/Voice Plugins (`vaudio_miles.so`, `libmiles.so`, `vaudio_speex.so`) — Zero Retail Binaries Mapped
+
+### Runtime Role & Retail Inventory
+
+| Retail Module (`depot_554/bin/`) | Size / SHA-256 | Loader & Interface | Runtime Calls Observed (`VAUDIO_TRACE=1`, `+map c1m1_hotel`) | Replacement Strategy |
+|---|---|---|---|---|
+| `vaudio_miles.so` | `120,333 B` / `ddf40e63113b5e80...` | `engine/audio/private/snd_dma.cpp:718` (`VAudio002` / `IVAudio`) | `CreateInterface(VAudio002)` called once on `S_Init`; **`0`** calls to `CreateMP3StreamDecoder()` or `CreateMilesAudioEngine()` during `c1m1_hotel` | Clean FOSS `IVAudio` implementation (`replacements/linux/vaudio_miles_mpg123.cpp`) using system `libmpg123` (`libmpg123-dev:i386` 1.32.5) for MP3 stream decoding; `CreateMilesAudioEngine()` returns `NULL` (only used by Bink) |
+| `libmiles.so` | `452,704 B` / `8955e943acc8441a...` | Pulled in solely by retail `vaudio_miles.so` `DT_NEEDED` (never loaded directly by `engine.so`) | None (SDL2 handles all Linux PCM mixing via `snd_dev_sdl.cpp`) | **Eliminated** (`rm -f "$SCRATCH/bin/libmiles.so"` in `test_stack18_linux.sh`) |
+| `vaudio_speex.so` | `127,718 B` / `b675812f17cc66d2...` | `engine/voice.cpp` via `sv_voicecodec="vaudio_speex"` (`IVoiceCodec`) | Loaded on engine init; live voice chat inactive in single-player/headless WSL2 | Built 100% from 2013 Valve wrapper (`voiceencoder_speex.cpp` + `voice_codec_frame.cpp`) + 32 bundled BSD `libspeex` C sources (zero prebuilt `libspeex.a`) |
+
+### Source-Built Artifacts & Interface Verification (`replacements/linux/build_vaudio_linux.py`)
+
+- **`vaudio_speex.so`:** `155,776 B`, `sha256: 867f7a59543a6e7dd9929be61982bddb4ef21aa2306512020e10e0ec8ef0f51a`, **`0` unresolved symbols** (`DT_NEEDED: libtier0.so, libstdc++.so.6, libm.so.6, libgcc_s.so.1, libc.so.6`).
+  - Interface roundtrip selftest (`IVoiceCodec::Init(5)` -> `Compress` 320-sample 440Hz sine -> `Decompress`): **`compressed=76 B, decompressed=320 samples, energy=19336866614`**.
+- **`vaudio_miles.so`:** `57,732 B`, `sha256: 2475e14fb4c13cb61aac1c6d5af43d4ad0a9fc267b4c85a5806940195673126e`, **`0` unresolved symbols** (`DT_NEEDED: libtier0.so, libmpg123.so.0, libstdc++.so.6, libgcc_s.so.1, libc.so.6` — zero `libmiles.so`).
+  - Interface selftest (`VAudio002` -> `CreateMilesAudioEngine() == NULL`).
+
+### 27-Binary Runtime Validation (`+map c1m1_hotel`, `depot_552/left4dead2/sound`, `SDL_AUDIODRIVER=dummy`)
+
+- **Live `/proc/14475/maps` audit:** **27/27** mapped game/engine/launcher/audio/voice binaries resolved to `/var/tmp/l4d2-linux-stack18/...` (source-built); **`0` retail `depot_554` executable binaries mapped in memory**.
+- **Boot, VScript & Audio:** `Survivor unpaused the game` at **`t=78.0s`**; **`0` VScript errors**; **`0` `Failed to load sound` warnings** (`Sound Device: SDL`, `total_channels: 81`).
+- **X11 gameplay controls:** Mouse-look `yaw 154.99° -> 135.19°` (`77.66%` delta), WASD movement `pos (518.00, 5631.93) -> (416.03, 5690.22)` (`117.45` Hammer units, `87.57%` delta), primary fire (`94.01%` delta).
+- **Explicit validation limits:** Live multiplayer microphone voice chat (`vaudio_speex.so` over network), `.mp3` music stream playback through `libmpg123` (not triggered by `c1m1_hotel`), and physical speaker audio output (headless WSL2 `SDL_AUDIODRIVER=dummy`) remain unproven in this headless single-player environment.
+
+
 
 
 
