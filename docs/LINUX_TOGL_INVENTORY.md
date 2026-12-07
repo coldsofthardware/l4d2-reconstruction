@@ -1260,6 +1260,25 @@ Initial matrix sweep booted `15 / 15` maps with `0` crashes (`NextBot` active on
 - `*` **`c14m1_junkyard` sound warning:** `S_StartSound: Failed to load sound 'physics/metal/vehicle_rollover1.wav', file probably missing from disk/repository`. Verified across all mounted `*_dir.vpk` indices that `vehicle_rollover1` is absent from Valve's shipped L4D2 depot VPKs (stock Last Stand map asset reference, not a sound-pipeline defect).
 - **Remaining map-specific gaps:** Boot + mapspawn + Anniversary script initialization + NextBot activation are validated across all 15 maps (`0` crashes, `0` VScript errors); mid-map crescendo/finale trigger progressions (e.g., activating the concert stage, gas-can scavenge completion, bridge gauntlet escape), remaining intermediate maps, and deferred script methods not hit on spawn (`QueueSpeak`, `RushVictim`) remain outside this boot matrix.
 
+---
+
+## 38. Campaign Finale Progression Validation (`c2m5_concert` & `c1m4_atrium`, `validate_finale_progression_linux.py`)
+
+Inventoried the actual BSP entity lumps (`trigger_finale`, `info_director`, `func_button`, `point_prop_use_target`, `game_scavenge_progress_display`) and `CFinaleTrigger` source (`game/shared/terror/finaletrigger.cpp`) for `c2m5_concert` (Dark Carnival Concert Finale, `type=2` `FINALE_CUSTOM_SCRIPTED`) and `c1m4_atrium` (Dead Center Atrium Scavenge Finale, `type=4` `FINALE_SCAVENGE`), then drove both finales on scratch copies of the zero-retail Linux runtime (`replacements/linux/validate_finale_progression_linux.py`, using `server.so` `21,124,072 B`, `sha256: 5f22305c9bd6eff06fae6b1b7372d9060fbde3bf1758d08a0f94a588c1d4894f`, **zero binary changes needed**):
+
+- **`c2m5_concert` (Dark Carnival Concert Finale):**
+  - Entity I/O & progression: `stage_lights_button Press` -> `stage_escape_button Enable` + `ForceFinaleStart` -> `AdvanceFinaleState` -> `FinaleEscapeStarted` + `FinaleEscapeVehicleReadyForSurvivors`.
+  - Concrete observed events & state: `4x player_left_checkpoint`, **`finale_start`**, **`player_left_start_area`** (`Director.HasAnySurvivorLeftSafeArea() == true`), **`create_panic_event`** on `AdvanceFinaleState`, **`finale_vehicle_incoming`**, **`finale_vehicle_ready`**.
+  - Errors/crashes: **`0` VScript errors**, **`0` missing sound errors**, **`0` crashes**.
+- **`c1m4_atrium` (Dead Center Atrium Scavenge Finale):**
+  - Entity I/O & progression: `button_elev_3rdfloor Press` -> `trigger_finale Enable` + `ForceFinaleStart` -> `@director runscriptcode "DirectorScript.MapScript.LocalScript.GasCanPoured()"` -> `FinaleEscapeStarted` + `FinaleWon`.
+  - Concrete observed events & state: `4x player_left_checkpoint`, **`finale_start`**, **`explain_scavenge_goal`** (`GetScavengeItemsGoal() == 13`, `GetScavengeItemsRemaining() == 13`), **`player_left_start_area`** (`left_safe == true`), `GasCanPoured()` callback executed cleanly, **`finale_vehicle_incoming`**.
+  - Errors/crashes: **`0` VScript errors**, **`0` missing sound errors**, **`0` crashes**.
+- **Proven progression vs cheat-assisted steps vs remaining blockers:**
+  - **Proven production behavior:** Real `CFinaleTrigger` state machine (`ForceFinaleStart`, `AdvanceFinaleState`, `FinaleEscapeStarted`, `FinaleEscapeVehicleReadyForSurvivors`), map entity I/O (`stage_lights_button`, `stage_escape_button`, `button_elev_3rdfloor`, `trigger_finale`, `@director`), Director/Scavenge VScript queries & `GasCanPoured()` callback, and all fired game events executed cleanly with zero VScript/sound/crash failures.
+  - **Cheat-assisted trigger dispatch:** Positioning and trigger firing used `sv_cheats 1`, `god 1`, `setpos`, `warp_all_survivors_here`, and `ent_fire` rather than autonomous player/bot navigation through live infected.
+  - **Not yet proven (remaining gaps):** Full real-time multi-minute wave-clear combat (Tank 1 / Tank 2 kills, physically pouring all 13 gascans into `pour_target`, and boarding the rescue vehicle to fire `finale_win`) remains unautomated under ~3 FPS software OpenGL; deferred VScript methods (`QueueSpeak`, `RushVictim`) were not hit by either finale.
+
 
 
 
