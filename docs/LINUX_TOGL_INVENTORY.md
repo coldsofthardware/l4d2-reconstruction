@@ -1160,6 +1160,28 @@ All 4 modules were substituted simultaneously (no bisection required) via `repla
 - **LAN multiplayer regression (`validate_lan_mp_linux.py` with rebuilt `engine.so`):** Passed cleanly — 2 distinct human players (`STEAM_1:1:19867136` + `STEAM_1:0:19867137`), Client took over Coach (`# 3 "Coach" BOT` removed from both Host and Client `status`, position `(556.14, 5504.90, 2862.00)` -> `(276.46, 5620.73, 2910.15)`), `0` VScript errors, `0` `Failed to load sound` warnings.
 - **Explicit validation limits:** Physical microphone capture (`IVoiceRecord` against real ALSA/PulseAudio/OpenAL hardware) and audible speaker output (`SDL_AUDIODRIVER=dummy`) remain unproven in headless WSL2; synthetic `voice_inputfromfile 1` was used at the capture boundary.
 
+---
+
+## 34. `vaudio_miles.so` (`VAudio002` / `libmpg123`) MP3 Stream Decode Validation
+
+### Interface & Semantics Inventory (`replacements/linux/vaudio_miles_mpg123.cpp` + `engine/audio/private/snd_wave_mixer_mp3.cpp`)
+
+- Engine consumer `CAudioMixerWaveMP3` calls `IVAudio::CreateMP3StreamDecoder(IAudioStreamEvent*)`, queries `GetOutputChannels()` / `GetOutputRate()` / `GetOutputBits()` immediately after creation (requiring header probing in the constructor), pulls interleaved 16-bit PCM via `Decode(pBuffer, bufferSize)` until `0` (EOF), tracks byte offset via `GetPosition()` / `SetPosition()`, and releases via `DestroyMP3StreamDecoder()`.
+- `CreateMilesAudioEngine()` intentionally returns `NULL` (Bink-only fail-closed contract); `DestroyMilesAudioEngine(NULL)` is a safe no-op.
+- Tested artifact: `/var/tmp/l4d2-linux-vaudio/vaudio_miles.so` (`57,732 B`, `sha256: 2475e14fb4c13cb61aac1c6d5af43d4ad0a9fc267b4c85a5806940195673126e`, `libmpg123.so.0` 1.32.5). Zero implementation changes were required.
+
+### Direct Interface Harness Evidence (`replacements/linux/validate_vaudio_mpg123.py`)
+
+- Scratch MP3 fixtures generated locally with FOSS `lame 3.100` under `/var/tmp/l4d2-linux-vaudio-test/` (not committed) and decoded by a 32-bit C++ harness through `dlopen` + `CreateInterface("VAudio002")`:
+  - **Factory:** `CreateInterface("VAudio002") = 0x567c4ba0 (rc=0)`; `CreateMilesAudioEngine() = NULL`.
+  - **Fixture 1 (`tone_44k_stereo.mp3`, `33,017 B`, LAME 128 kbps, 44100 Hz stereo, 2.000 s, L=440 Hz / R=660 Hz, amp=16000, theoretical RMS `11313.7`):**
+    - `rate=44100`, `ch=2`, `bits=16`, `decoded=352,800 B` (**exact `2.000 s`**, `87` chunks), `GetPosition()=352,800`, `postEof=0`, `RMS=10747.8`, measured frequencies `L=439.0 Hz`, `R=660.0 Hz`.
+    - **Rewind (`SetPosition(0)`):** re-decoded identical `352,800 B`, `RMS=10747.8`, `freq=(439.0, 660.0) Hz`.
+  - **Fixture 2 (`tone_22k_mono_id3.mp3`, `13,014 B`, LAME 64 kbps with ID3v2 tag, 22050 Hz mono, 1.500 s, 880 Hz, amp=14000, theoretical RMS `9899.5`):**
+    - `rate=22050`, `ch=1`, `bits=16` (parsed from MPEG stream headers, not hardcoded defaults), `decoded=66,150 B` (**exact `1.500 s`**, `17` chunks), `GetPosition()=66,150`, `postEof=0`, `RMS=9404.4`, measured frequency `880.0 Hz`.
+  - **Edge / error cases & teardown:** Empty input (`0 B`), non-MPEG garbage (`4096 B`), and `NULL` `IAudioStreamEvent` all returned `Decode() = 0` with zero crashes and clean `DestroyMP3StreamDecoder()` teardown. (Note: `CreateMP3StreamDecoder()` returns a stream object that yields `0` bytes on decode for empty/corrupt/NULL inputs rather than returning `NULL`.)
+- **Remaining limits:** Validates `VAudio002` / `IAudioStream` decoding directly against known scratch MP3s; in-engine `CAudioMixerWaveMP3` playback of a live game `.mp3` asset and physical speaker output (`SDL_AUDIODRIVER=dummy`) remain outside this harness.
+
 
 
 
