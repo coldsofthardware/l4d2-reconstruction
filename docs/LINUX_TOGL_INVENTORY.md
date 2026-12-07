@@ -1024,6 +1024,30 @@ Before this milestone, the Linux build scripts linked against **15 Valve-owned**
   - `Survivor unpaused the game` reached at `t=94.1s`; **0 VScript errors**; **0 `Failed to load sound` warnings** (`Sound Device: SDL`, `total_channels: 81`).
   - X11 controls verified: mouse-look `yaw 154.99° -> 135.19°` (`80.39%` delta), WASD movement `pos (518.00, 5631.93) -> (416.03, 5690.22)` (`117.45` Hammer units, `85.74%` delta), primary fire (`94.46%` delta).
 
+---
+
+## 29. Source-Built `hl2_linux` Launcher Executable (`launcher_main/main.cpp`)
+
+### Retail vs Source-Built Inventory
+
+- **Retail `depot_554/hl2_linux`:** `ELF 32-bit LSB executable, Intel 80386`, `7,070 B`, `sha256: 767b8b072724fafe1f08755152d85af595eb8c1dbe0d7302cd9ce7acc070c7b7`, `DT_NEEDED: libdl.so.2, libpthread.so.0, libc.so.6`. Imports only `dlopen`, `dlsym`, `dlerror`, `fprintf`, `fwrite`, `__libc_start_main`.
+- **2013 source (`launcher_main/main.cpp:133-151`):** Exact 19-line POSIX `main()` calling `dlopen("bin/launcher" DLL_EXT_STRING, RTLD_NOW)` -> `dlsym(launcher, "LauncherMain")` -> `main(argc, argv)`.
+- **Source-built `/var/tmp/l4d2-linux-consumers/hl2_linux`:** Built via `TARGET=hl2_linux bash replacements/togl/build_consumers_linux.sh` (`g++ -m32 -O2 -mstackrealign -DLINUX=1 -DPOSIX=1 -D_DLL_EXT=.so -Wl,-z,origin -Wl,-rpath,'$ORIGIN/bin'`).
+  - `ELF 32-bit LSB pie executable, Intel 80386`, **`15,084 B`**, `sha256: 173aad683b263ed1ffd3e5c5568770e54ef41dd3fd55da3496de3f95e8037325`, `DT_NEEDED: libc.so.6` (glibc 2.34+ integrates `libdl`/`libpthread`), `RUNPATH: $ORIGIN/bin`, **`0` unresolved symbols** via `ldd -r`.
+  - Wired into `replacements/linux/test_stack18_linux.sh` (`$CONS_DIR/hl2_linux` preferred over retail `depot_554/hl2_linux`).
+
+### Regression Outcome (`+map c1m1_hotel`, 21 source-built binaries, `depot_552/left4dead2/sound`)
+
+- **Boot & VScript:** `Survivor unpaused the game` reached at `t=87.1s`, **`0` VScript errors** (`mapspawn.nut` + `anv_mapfixes.nut` clean).
+- **Audio:** **`0` `Failed to load sound` warnings** (`Sound Device: SDL`, `total_channels: 81`).
+- **X11 gameplay controls:** Mouse-look `yaw 154.99° -> 135.19°` (`79.68%` delta), WASD movement `pos (518.00, 5631.93) -> (416.03, 5690.22)` (`117.45` Hammer units, `84.48%` delta), primary fire (`94.62%` delta).
+
+### Remaining Runtime Modules Still From Retail `depot_554`
+
+- Active client-runtime `.so` modules still loaded from `depot_554`: **`datacache.so`**, **`vphysics.so`**, **`vscript.so`**, **`scenefilecache.so`** (all 4 have source in the 2013 tree for future source-build milestones).
+- Unused/optional retail modules still symlinked in scratch: `serverbrowser.so`, `bugreporter_public.so`, `vaudio_speex.so`, `vaudio_miles.so`, `libmiles.so`, `chromehtml.so`/`libcef.so`, `shaderapivk.so`/`libdxvk_d3d9.so`, and dedicated-server `*_srv.so` binaries.
+
+
 
 
 

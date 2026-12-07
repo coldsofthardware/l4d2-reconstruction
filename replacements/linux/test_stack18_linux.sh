@@ -47,7 +47,11 @@ if [ -d "$DEPOT_AUDIO/left4dead2/sound" ] && [ ! -e "$SCRATCH/left4dead2/sound" 
   ln -s "$DEPOT_AUDIO/left4dead2/sound" "$SCRATCH/left4dead2/sound"
 fi
 
-cp -a "$DEPOT_LINUX/hl2_linux" "$SCRATCH/hl2_linux"
+if [ -x "$CONS_DIR/hl2_linux" ]; then
+  cp -a "$CONS_DIR/hl2_linux" "$SCRATCH/hl2_linux"
+else
+  cp -a "$DEPOT_LINUX/hl2_linux" "$SCRATCH/hl2_linux"
+fi
 chmod +x "$SCRATCH/hl2_linux"
 for f in "$DEPOT_LINUX/bin"/*; do
   ln -sf "$f" "$SCRATCH/bin/$(basename "$f")"

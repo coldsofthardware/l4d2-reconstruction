@@ -149,10 +149,25 @@ build_shaderapidx9() {
   sha256sum "$OUT_DIR/shaderapidx9.so"
 }
 
+build_hl2_linux() {
+  echo "=== Building hl2_linux (from launcher_main/main.cpp) ==="
+  g++ -m32 -O2 -mstackrealign \
+    -DLINUX=1 -D_LINUX=1 -DPOSIX=1 -D_POSIX=1 -DGNUC=1 -DCOMPILER_GCC=1 \
+    -D_DLL_EXT=.so \
+    -I"$SRC_ROOT/public" -I"$SRC_ROOT/public/tier0" \
+    -Wl,--enable-new-dtags -Wl,-z,origin -Wl,-rpath,'$ORIGIN/bin' \
+    "$SRC_ROOT/launcher_main/main.cpp" \
+    -o "$OUT_DIR/hl2_linux" \
+    -ldl -lpthread
+  echo "Built: $OUT_DIR/hl2_linux"
+  sha256sum "$OUT_DIR/hl2_linux"
+}
+
 TARGET="${TARGET:-all}"
 case "$TARGET" in
   launcher) build_launcher ;;
   shaderapidx9) build_shaderapidx9 ;;
-  all) build_launcher && build_shaderapidx9 ;;
+  hl2_linux) build_hl2_linux ;;
+  all) build_launcher && build_shaderapidx9 && build_hl2_linux ;;
   *) echo "Unknown TARGET=$TARGET"; exit 1 ;;
 esac
