@@ -148,4 +148,21 @@ Start with **Priority 1 (`bin\unicode.dll`) + Priority 2 (`bin\vaudio_miles.dll`
 
 - Because ChromeHTML/CEF (`chromehtml.dll`, `libcef.dll`, `icudt.dll`) is intentionally omitted from the validated minimal runtime, embedded HTML VGUI panels are unavailable: HTML server MOTD pages, in-game web browser/Store/Blog/Workshop web views, and any custom HTML HUD/menu panels will not render web content. Core non-HTML VGUI menus, console, D3D9 rendering, audio, and `+map c1m1_hotel` gameplay are unaffected.
 
+---
+
+## 7. Validated: Interactive Single-Player Gameplay on the Zero-Retail Windows Runtime
+
+Validated via `replacements/windows/validate_gameplay_windows.py` against `%TEMP%\l4d2-win-scratch-rt` (canonical `runtime\` untouched; `unicode.dll` + `vaudio_miles.dll` replacements active; RAD Miles and ChromeHTML/CEF omitted; zero binary rebuilds required):
+
+- **Active gameplay & stationary baseline (`+map c1m1_hotel`):**
+  - Reached `Survivor unpaused the game` at `t=19.0s`, focused `Valve001` (`Foreground HWND match=True`), waited for the helicopter intro camera to finish, and verified stationary rooftop spawn at `(518.00, 5631.93, 2911.72)`, `yaw=154.99°` (`drift=0.00`).
+- **Real Win32 `SendInput` input & rendering validation:**
+  - **Mouse-look** (12x relative `MOUSEEVENTF_MOVE` `dx=+30`): `yaw 154.99° -> 107.87°` (**`-47.12°` delta**, `0.00` position drift), **`69.91%`** GDI frame pixel delta.
+  - **WASD movement** (`W` held `2.5 s`): `(518.00, 5631.93, 2911.72) -> (417.03, 6177.02, 2911.01)` (**`554.37` Hammer units** horizontal displacement, `0.00°` yaw drift), **`91.19%`** GDI frame pixel delta.
+  - **Primary fire** (3x `MOUSEEVENTF_LEFTDOWN`/`UP` with post-map `display_game_events 1`): **`3` `Game Event Fired: weapon_fire`** events logged, **`6.45%`** GDI frame pixel delta.
+- **Simulation active:** `Coach`, `Rochelle`, and `Ellis` survivor bots active (`status`), `NextBot tickrate changed from 0 (0.000ms) to 3 (0.100ms)`, `Initiating Reserved Wanderers`.
+- **Live Toolhelp audit during active gameplay:** `124` loaded 32-bit modules (`29` non-OS: `28` source-built/replacement game modules + `Windows Defender\MpOav.dll`), **`0` retail `depot_551` executable binaries** (`0` Miles, `0` CEF, `0` Bink, `0` external Steam client).
+- **Audio status & limits:** `0` `Failed to load sound` warnings; however, `soundinfo` reported `Sound system not started` and `Unable to initialize DirectSoundCapture` because this headless Windows VM has no Windows audio output/capture endpoint. Physical speaker output and DirectSound mixing remain unvalidated on this VM.
+
+
 
