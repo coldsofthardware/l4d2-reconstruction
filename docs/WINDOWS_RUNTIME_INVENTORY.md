@@ -479,6 +479,22 @@ Closed the reverse cross-OS direction AND caught/fixed a real Winsock2 non-block
   - **WSL2 `eth0` `AF_PACKET` capture:** `1` UDP `L4D2_LAN_QUERY` (`172.29.192.1:54750 -> 172.29.207.255:27045`, `ttl=1`, `16 B`), `1` UDP `L4D2_LAN_OFFER` (`172.29.192.82:27045 -> 172.29.192.1:54750`, `ttl=1`, `837 B`), **`58` TCP `L4TC` frames** (`172.29.192.1:60873 <-> 172.29.192.82:38345`), **`1` UDP `C2S_CONNECT`** (`172.29.192.1 -> 172.29.192.82:27015`), and **`870` Client->Host + `396` Host->Client UDP game packets**.
 - **Post-Rebuild Regressions:** `validate_lan_matchmaking_windows.py` (`win_lan_only_abi`, `win_file_only_regression`, forward Cross-OS ABI) + reverse Cross-OS ABI (`LinH -> WinC`): **ALL PASS (`0` regressions)**.
 
+---
+
+## 21. Validated: Full 57/57 Campaign Map Matrix & Carry-State Edge Cases (Dead 50-HP Respawn + Upgrade-Pack Ammo)
+
+- **1. Remaining 42 Intermediate & DLC Campaign Maps (`replacements/windows/validate_campaign_matrix_windows.py --remaining`):**
+  - Extended the 15-map opening/finale matrix to all **42 remaining intermediate and DLC chapters** across all 14 official campaigns (`c1m2–c1m3`, `c2m2–c2m4`, `c3m2–c3m3`, `c4m2–c4m4`, `c5m2–c5m4`, `c6m2`, `c7m1–c7m3`, `c8m2–c8m5`, `c9m1–c9m2`, `c10m1–c10m5`, `c11m1–c11m5`, `c12m1–c12m5`, `c13m1–c13m4`).
+  - **Result: `42/42` PASS (`57/57` total playable official campaign chapters PASS on Windows)** — `42/42` booted (`10.0–18.1s`), **`0` crashes**, **`0` VScript errors**, **`0` missing sounds**, **`42/42` active NextBot**, **`42/42` active `mapspawn.nut` / `anv_mapfixes.nut`**, and **`42/42` zero-retail Toolhelp audits (`125` modules, `29` game, `0` retail)**. Zero binary changes needed (`server.dll` unchanged at `8,926,720 B`, `sha256: 61ae83a4d24f5600e5e60bf969bcc983cb460ce15d6d404ae83a54ab0a9c681d`; `steam_api.dll` unchanged at `266,240 B`, `sha256: e7bce17b914dd9e4028d2a6f4a9e550366d2ae3f9337047795e60e4ac13cfa15`).
+- **2. Carry-State Edge Cases Across Real `+use` Checkpoint Transition (`c1m1_hotel -> c1m2_streets`, `replacements/windows/validate_carry_edge_cases_windows.py`):**
+  - Deployed real `upgrade_ammo_incendiary` and `upgrade_ammo_explosive` pack entities in the saferoom (`EDGE_DEPLOYED inc_pack=upgrade_ammo_incendiary exp_pack=upgrade_ammo_explosive`), applied upgrades via pack `Use` + partial upgraded ammo, killed both human `WinClient` and bot `Coach` before closing the checkpoint door via real Win32 `'E'` (`+use`), and audited all 4 survivors on `c1m2_streets` (zero direct `changelevel`, zero post-transition mutation, zero binary fixes needed):
+    - **`WinHost` (alive):** `weapon_rifle_ak47` (`upg=5 [INCENDIARY_AMMO | LASER_SIGHT]`, `clip=27, uammo=27`) + `slot3=weapon_upgradepack_incendiary` -> preserved as **`upg=5, clip=26, uammo=26`** (1 live incendiary round fired by focus click; decremented to `25` on next click) + **`slot3=weapon_upgradepack_incendiary`**.
+    - **`Rochelle` (`bot_alive`):** `weapon_autoshotgun` (`upg=2 [EXPLOSIVE_AMMO]`, `clip=7, uammo=7`) + `slot3=weapon_upgradepack_explosive` -> preserved **exact**: **`upg=2, clip=7, uammo=7`** + **`slot3=weapon_upgradepack_explosive`**.
+    - **`WinClient` (human, dead pre-close `life=1`):** respawned ALIVE at **exact `50` HP (`temp_hp=0.00`)** and replicated **`90.75` local / `93.64` Host Hammer units** of `'W'` movement.
+    - **`Coach` (`bot_dead`, dead pre-close `life=1`):** respawned ALIVE at **exact `50` HP (`temp_hp=0.00`)**.
+    - **`0` VScript / `0` sound / `0` crash errors**; dual Toolhelp audits **`116` modules (`28` game, `0` retail)** on both PIDs.
+
+
 
 
 
