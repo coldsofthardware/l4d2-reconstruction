@@ -1182,6 +1182,20 @@ All 4 modules were substituted simultaneously (no bisection required) via `repla
   - **Edge / error cases & teardown:** Empty input (`0 B`), non-MPEG garbage (`4096 B`), and `NULL` `IAudioStreamEvent` all returned `Decode() = 0` with zero crashes and clean `DestroyMP3StreamDecoder()` teardown. (Note: `CreateMP3StreamDecoder()` returns a stream object that yields `0` bytes on decode for empty/corrupt/NULL inputs rather than returning `NULL`.)
 - **Remaining limits:** Validates `VAudio002` / `IAudioStream` decoding directly against known scratch MP3s; in-engine `CAudioMixerWaveMP3` playback of a live game `.mp3` asset and physical speaker output (`SDL_AUDIODRIVER=dummy`) remain outside this harness.
 
+---
+
+## 35. Cross-Platform Offline `ISteamMatchmaking009` Lobby Backend (`libsteam_api.so`)
+
+Ported the exact same cross-platform offline lobby backend (`replacements/steam/steam_matchmaking_l4d2.h` + `CCallResult` queue/dispatch and `CSteamMatchmakingOffline` wiring in `replacements/steam/steam_api_l4d2.cpp`) from `windows-unicode-vaudio-replacement` (`3695796`) with **zero platform divergence** (POSIX `opendir`/`readdir`/`rename`/`unlink`/`getpid` paths in `steam_matchmaking_l4d2.h`):
+
+- **Built 32-bit Linux artifact (`/var/tmp/l4d2-linux-steam/libsteam_api.so`, not committed):**
+  - Size: **`293,592 B`**, `sha256: 0b5e08d4b7c8b31dcaa36fefe767e41150c525f38ddbbf916fd34ea6ccba5728`, `583` exported Steam symbols, `0` unresolved symbols (`ldd -r`).
+- **Two-process 32-bit Linux validation harness (`replacements/steam/validate_matchmaking_linux.py`):**
+  - Host (`L4D2_STEAM_ID=76561198000000001`) created lobby `109212293617215921` (`IsLobby=1`), fired `CCallResult<LobbyCreated_t>` -> `LobbyEnter_t` in exact `CSysSessionHost` order, published `Game:mode=coop` / `Game:campaign=L4D2C1` / `System:network=LIVE`.
+  - Client (`L4D2_STEAM_ID=76561198000000002`) discovered lobby via filtered `RequestLobbyList()` (`LobbyMatchList_t` count=1), read metadata, joined (`GetNumLobbyMembers=2`, Host received `LobbyChatUpdate_t(Entered)`), exchanged binary chat messages with embedded NUL/`0xFF` bytes in both directions, received `LobbyGameCreated_t(0xAC1DC001:27015)` + `GetLobbyGameServer` match, and left cleanly (Host received `LobbyChatUpdate_t(Left)` and `0` lobby files remained on disk).
+  - Verified `ISteamMatchmakingServers::RequestInternetServerList()` fails closed (`NULL`).
+- **Remaining fail-closed surfaces & layer boundary:** Matches Windows — WAN/internet server browser queries, Steam favorites/history, `InviteUserToLobby`, `ISteamUserStats` leaderboards/achievements, and cloud/HTTP/workshop remain fail-closed; end-to-end automated VGUI menu driving through L4D2's "Play Online -> Create Campaign Lobby -> Start Game" UI panels remains unautomated.
+
 
 
 
