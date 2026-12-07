@@ -1,11 +1,12 @@
 # Cross-Machine LAN Discovery & Lobby Design
 
-Status: **Phase 1 implemented and validated on Linux (`replacements/steam/steam_lan_matchmaking.h`, `libsteam_api.so`, isolated `ip netns` + `veth` + `AF_PACKET` packet capture for both ABI and full live game UI — see Section 44 of `docs/LINUX_TOGL_INVENTORY.md`). Windows build/validation and Windows <-> WSL2 cross-OS validation remain pending.**
+Status: **Phase 1 implemented and validated on BOTH Linux (`libsteam_api.so`, isolated `ip netns` + `veth` + `AF_PACKET` — Section 44 of `docs/LINUX_TOGL_INVENTORY.md`) AND Windows (`steam_api.dll`, Win32 `lan_only` + bidirectional live Cross-OS: Windows Host <-> WSL2 Linux Client AND WSL2 Linux Host <-> Windows Client + `AF_PACKET` — Sections 19–20 of `docs/WINDOWS_RUNTIME_INVENTORY.md`).**
 Scope: **LAN-only (`TTL=1`, local subnet) cross-machine discovery and joining without manual `connect`. Internet/WAN matchmaking, internet server browser, Steam invites, favorites/history, Cloud, Workshop, and global stats remain fail-closed.**
 
-> **Linux Implementation Notes:**
+> **Implementation Notes (Linux & Windows):**
 > - `L4D2_LAN_MM_MODE=lan_only` performs zero lobby file reads/writes. When `L4D2_LAN_MM_MODE` is unset and `L4D2_STEAM_LOBBIES_DIR` is explicitly set, `GetLanMMMode()` preserves legacy `file_only` semantics for backward compatibility with existing file-mode harnesses.
-> - **Observed Linux `/etc/hosts` `127.0.1.1` behavior:** On stock Debian/Ubuntu/WSL systems where `/etc/hosts` maps `$(hostname)` to `127.0.1.1`, `engine.so`'s `NET_GetLocalAddress()` advertises `127.0.1.1:27015` in `Server/adrlocal` (and passing `+ip <lan_ip>` prevents the host's own local client from reaching `127.0.0.1:27015`). Resolving the host's hostname to its LAN IPv4 (e.g. `/etc/hosts` or `/etc/netns/<ns>/hosts`) causes `engine.so` to advertise the reachable LAN IPv4 while still binding `0.0.0.0:27015` — zero engine changes required.
+> - **Win32 multi-homed broadcast enumeration & non-blocking `connect()`:** On Windows, `SendLanQuery()` uses Winsock2 `WSAIoctl(..., SIO_GET_INTERFACE_LIST, ...)` to send `TTL=1` `L4D2_LAN_QUERY` to `255.255.255.255:27045` plus every UP non-loopback IPv4 interface's directed broadcast (e.g. Hyper-V `172.29.207.255:27045`), alongside `L4D2_LAN_BIND_IP` / `L4D2_LAN_BROADCAST_IP` overrides. Non-blocking client TCP `connect()` completes via `select(..., &wfds, &efds, &tv0)` + `SO_ERROR` before calling `send()`/`recv()`, avoiding Winsock2 `WSAENOTCONN` during in-progress handshakes.
+> - **Observed listen-server `+ip` & Linux `/etc/hosts` `127.0.1.1` behavior:** Passing `+ip <lan_ip>` on either OS prevents a listen-server host's own local client from reaching `127.0.0.1:27015` (leave `+ip` unset so `NS_SERVER` binds `0.0.0.0:27015`). On real Debian/Ubuntu/WSL Linux hosts where `/etc/hosts` maps `$(hostname)` to `127.0.1.1`, `engine.so`'s `NET_GetLocalAddress()` advertises `127.0.1.1:27015` unless `/etc/hosts` maps `$(hostname)` to its reachable LAN IPv4 (proven live on WSL2 -> Windows with zero engine edits).
 
 ---
 

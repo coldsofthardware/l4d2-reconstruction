@@ -387,6 +387,7 @@ public:
 	SteamAPICall_t m_clientJoinCall;
 	bool m_clientJoinSent;
 	bool m_clientJoinCompleted;
+	bool m_clientConnecting;
 	LobbyState m_clientState;
 
 	// Shared chat log for joined lobby (both host and client)
@@ -419,6 +420,7 @@ public:
 		  m_clientJoinCall( 0 ),
 		  m_clientJoinSent( false ),
 		  m_clientJoinCompleted( false ),
+		  m_clientConnecting( false ),
 		  m_searchActive( false ),
 		  m_searchCall( 0 ),
 		  m_searchNonce( 1 ),
@@ -593,6 +595,7 @@ public:
 		m_clientJoinCall = 0;
 		m_clientJoinSent = false;
 		m_clientJoinCompleted = false;
+		m_clientConnecting = false;
 		m_clientState = LobbyState();
 	}
 
@@ -788,7 +791,26 @@ public:
 		else
 		{
 			targets.push_back( htonl( INADDR_BROADCAST ) ); // 255.255.255.255
-#ifndef _WIN32
+#ifdef _WIN32
+			INTERFACE_INFO ifList[32];
+			DWORD bytesRet = 0;
+			if ( WSAIoctl( m_udpQuerySock, SIO_GET_INTERFACE_LIST, NULL, 0,
+				ifList, sizeof( ifList ), &bytesRet, NULL, NULL ) == 0 )
+			{
+				int nIf = (int)( bytesRet / sizeof( INTERFACE_INFO ) );
+				for ( int i = 0; i < nIf; ++i )
+				{
+					u_long fl = ifList[i].iiFlags;
+					if ( !( fl & IFF_UP ) || ( fl & IFF_LOOPBACK ) ) continue;
+					if ( ifList[i].iiAddress.AddressIn.sin_family != AF_INET ) continue;
+					uint32 ip   = ifList[i].iiAddress.AddressIn.sin_addr.s_addr;
+					uint32 mask = ifList[i].iiNetmask.AddressIn.sin_addr.s_addr;
+					uint32 bip  = ( ip & mask ) | ( ~mask );
+					if ( bip != 0 && bip != htonl( INADDR_BROADCAST ) )
+						targets.push_back( bip );
+				}
+			}
+#else
 			struct ifaddrs *ifap = NULL;
 			if ( getifaddrs( &ifap ) == 0 && ifap )
 			{
@@ -1040,11 +1062,12 @@ public:
 		m_clientJoinCall = hCall;
 		m_clientJoinSent = false;
 		m_clientJoinCompleted = false;
+		m_clientConnecting = ( rc != 0 );
 
 		WireWriter w;
 		w.PutU64( localSteamID );
 		FramePush( m_clientConn.txBuf, k_LanMsgJoinReq, &w.buf[0], (uint32)w.buf.size() );
-		FlushTx( m_clientConn );
+		if ( !m_clientConnecting ) FlushTx( m_clientConn );
 		return true;
 	}
 
@@ -1260,8 +1283,38 @@ public:
 	void PollClientTcp()
 	{
 		if ( !m_isClient || m_clientConn.sock == L4D2_INVALID_SOCK ) return;
-		FlushTx( m_clientConn );
-		bool alive = DrainRx( m_clientConn );
+		if ( m_clientConnecting )
+		{
+			fd_set wfds, efds;
+			FD_ZERO( &wfds );
+			FD_ZERO( &efds );
+			FD_SET( m_clientConn.sock, &wfds );
+			FD_SET( m_clientConn.sock, &efds );
+			struct timeval tv;
+			tv.tv_sec = 0;
+			tv.tv_usec = 0;
+			int sel = select( (int)m_clientConn.sock + 1, NULL, &wfds, &efds, &tv );
+			if ( sel == 0 ) return; // Still completing non-blocking TCP handshake
+			int soErr = 0;
+			l4d2_socklen_t soLen = sizeof( soErr );
+			if ( sel < 0 || FD_ISSET( m_clientConn.sock, &efds ) ||
+				 getsockopt( m_clientConn.sock, SOL_SOCKET, SO_ERROR, (char *)&soErr, &soLen ) != 0 || soErr != 0 )
+			{
+				L4D2_CLOSE_SOCK( m_clientConn.sock );
+				m_clientConn.sock = L4D2_INVALID_SOCK;
+				m_clientConnecting = false;
+			}
+			else
+			{
+				m_clientConnecting = false;
+			}
+		}
+		bool alive = ( m_clientConn.sock != L4D2_INVALID_SOCK );
+		if ( alive )
+		{
+			FlushTx( m_clientConn );
+			alive = DrainRx( m_clientConn );
+		}
 
 		uint16 mtype = 0;
 		std::vector<unsigned char> pay;
