@@ -1315,6 +1315,33 @@ Ported `validate_chapter_transition_windows.py` to Linux (`replacements/linux/va
   - **Real production behavior:** Physical X11 `+use` (`e`) closing `prop_door_rotating_checkpoint`, `CPropDoorRotatingCheckpoint::OnDoorClosed()` -> `InfoChangelevel::OnCheckpointDoorClosed()` containment/door checks, `map_transition`, `Host_Changelevel`, `[TAKEOVER]` transition data restore, next-map `mapspawn.nut` / `anv_mapfixes.nut` / Nav / NextBot init, survivor/bot continuity (`survivors=4`, `hp=100`, `active_wep=weapon_pistol`, `left_safe=false`), and zero-retail post-transition `/proc/<pid>/maps` state.
   - **Still outside scope:** Non-default mid-chapter loadout/damaged-HP carry verification, autonomous full-chapter traversal, and LAN multiplayer client reconnect across `Host_Changelevel`.
 
+---
+
+## 41. Two-Player Multiplayer Chapter-Transition Continuity (`c1m1_hotel -> c1m2_streets`, `validate_mp_chapter_transition_linux.py`)
+
+Ported `validate_mp_chapter_transition_windows.py` to Linux (`replacements/linux/validate_mp_chapter_transition_linux.py`) using two isolated `Xvfb` displays (`:90` Host, `:91` Client) + `xdotool`, with **zero binary rebuilds needed** (`server.so` unchanged from `997de33`: `21,124,072 B`, `sha256: 5f22305c9bd6eff06fae6b1b7372d9060fbde3bf1758d08a0f94a588c1d4894f`):
+
+- **Setup path (LAN direct-connect, explicitly distinguished from lobby UI):**
+  - Host (`/var/tmp/l4d2-linux-mp-chaptrans/rt_host`, `:90`): `LinuxHost` (`STEAM_1:1:19867186`, UDP `172.29.192.82:27015`), `+sv_lan 1 +sv_allow_lobby_connect_only 0 +map c1m1_hotel`.
+  - Client (`/var/tmp/l4d2-linux-mp-chaptrans/rt_client`, `:91`): `LinuxClient` (`STEAM_1:0:19867187`, UDP `172.29.192.82:27006`), `+connect 172.29.192.82:27015` on `c1m1_hotel` only (**zero manual `connect` after transition**).
+- **Exact Linux multiplayer transition & post-transition evidence (zero direct `changelevel`, zero manual reconnect):**
+  - Pre-transition (`c1m1_hotel`): `LinuxClient` joined and possessed `Mechanic` (`survivors=4 humans=2 host_hp=100 host_wep=weapon_pistol client_hp=100 client_wep=weapon_pistol`); all 4 survivors (`LinuxHost`, `LinuxClient`, 2 bots) positioned inside the end saferoom (`host=(1888,4574,1188)`, `client=(2112,4472,1188)`, `door_state=2`, `moved=1`).
+  - Real X11 `xdotool` **`e`** (`+use`) on Host closed `checkpoint_entrance` -> **`Game Event Fired: map_transition`** -> **`---- Host_Changelevel ----`** -> **`Map: c1m2_streets`** loaded automatically on **BOTH** Host and Client (`VSCRIPT: Running mapspawn.nut` + `VSCRIPT: Running anv_mapfixes.nut` on both chapters).
+  - Production `[TAKEOVER]` restore sequence on `c1m2_streets`:
+    - `[TAKEOVER]: Restoring LinuxHost(2) after transition.` / `[TAKEOVER]: Found transition data for LinuxHost(2).`
+    - `[TAKEOVER]: Creating placeholder bot Ellis for LinuxClient(6)` -> `[TAKEOVER]: Restoring LinuxClient(6) after transition.` -> `[TAKEOVER]: Found transition data for LinuxClient(6).` -> `[TAKEOVER]: LinuxClient (6) possessed Mechanic`.
+  - Session continuity (`status` on both processes, continuous userid `#6` and connection timer `01:54 -> 03:32` on Host / `01:42 -> 03:36` on Client, zero disconnect):
+    - Host: `# 2 1 "LinuxHost" STEAM_1:1:19867186 04:03 159 0 active 20000 loopback` + `# 6 5 "LinuxClient" STEAM_1:0:19867187 03:32 229 0 active 20000 172.29.192.82:27006`.
+    - Client: `# 2 1 "LinuxHost" STEAM_1:1:19867186 04:07 158 0 active 20000` + `# 6 5 "LinuxClient" STEAM_1:0:19867187 03:36 227 0 active 20000`.
+    - Survivor/bot state: `survivors=4 humans=2 host_hp=100 host_wep=weapon_pistol client_hp=100 client_wep=weapon_pistol left_safe=false`.
+  - **Post-transition Client -> Host movement replication on `c1m2_streets`:** Real X11 `w` hold (`2.5s`) on Client displaced Client locally **`92.22` Hammer units** (`(2480.00, 5128.00, 510.03)` -> `(2426.93, 5052.58, 509.74)`) and replicated on Host server-side **`107.65` Hammer units** (`(2480, 5128, 448)` -> `(2418, 5040, 448)`).
+  - **Zero errors & post-transition dual `/proc/<pid>/maps` zero-retail audits:** Host **`0` VScript / `0` sound / `0` crashes**, **`140` executable mappings (`27` game binaries, `0` retail)**; Client **`0` VScript / `0` sound / `0` crashes**, **`140` executable mappings (`27` game binaries, `0` retail)**.
+- **Evidence boundary & remaining gaps:**
+  - **Cheat-assisted:** `sv_cheats 1`, `god 1`, `sb_stop 1`, and server-side positioning of all 4 survivors into the `c1m1_hotel` end saferoom.
+  - **Real production behavior:** UDP listen-server multiplayer signon, real X11 `+use` (`e`) checkpoint door closure, `InfoChangelevel` 4-survivor (2 human + 2 bot) containment check, `map_transition`, `Host_Changelevel`, automatic Client map transition without reconnect, `[TAKEOVER]` placeholder bot + transition data restore, continuous SteamID/userid/bot ownership, and post-transition Client -> Host movement replication.
+  - **Still outside scope:** Lobby-UI-originated session transition (vs LAN direct-connect), non-default mid-chapter loadout/damaged-HP carry across multiplayer transitions, and full-chapter unaided traversal.
+
+
 
 
 
