@@ -1341,6 +1341,29 @@ Ported `validate_mp_chapter_transition_windows.py` to Linux (`replacements/linux
   - **Real production behavior:** UDP listen-server multiplayer signon, real X11 `+use` (`e`) checkpoint door closure, `InfoChangelevel` 4-survivor (2 human + 2 bot) containment check, `map_transition`, `Host_Changelevel`, automatic Client map transition without reconnect, `[TAKEOVER]` placeholder bot + transition data restore, continuous SteamID/userid/bot ownership, and post-transition Client -> Host movement replication.
   - **Still outside scope:** Lobby-UI-originated session transition (vs LAN direct-connect), non-default mid-chapter loadout/damaged-HP carry across multiplayer transitions, and full-chapter unaided traversal.
 
+---
+
+## 42. Validated: Linux Game-UI Lobby-Originated Session Continuity Across `Host_Changelevel` (`c1m1_hotel -> c1m2_streets`, `validate_lobby_chapter_transition_linux.py`)
+
+Ported `replacements/windows/validate_lobby_chapter_transition_windows.py` to Linux as `replacements/linux/validate_lobby_chapter_transition_linux.py` using two isolated `Xvfb` displays (`:92` Host, `:93` Client, `-ardelay 60000 -arinterval 60000`), `xdotool` UI clicks/keystrokes, and dual live `/proc/<pid>/maps` zero-retail audits (`server.so` unchanged from `997de33`: `21,124,072 B`, `sha256: 5f22305c9bd6eff06fae6b1b7372d9060fbde3bf1758d08a0f94a588c1d4894f`, **zero binary changes needed**):
+
+- **100% real Linux game-UI lobby setup (zero `connect` commands anywhere):**
+  - Host (`LinuxHost STEAM_1:1:19867136`, `:92`): `Play Campaign` -> `Play With Friends` -> `Create New Campaign Lobby` -> `Public Game` + `Local Server` -> `CREATE LOBBY` (`lobby_018400009e29f9b1.ini`).
+  - Client (`LinuxClient STEAM_1:0:19867137`, `:93`): `Play Campaign` -> `Quick Match` (production `CMatchSearcher` discovery & join).
+  - Host clicked `START THE GAME` -> both instances loaded `c1m1_hotel` on the lobby-reserved listen server (**`-> Reservation cookie 18400009e29f9b1: reason netsupport`**).
+- **Explicit proof boundary (`sv_cheats 0` production enforcement):**
+  - Verified live on the lobby-launched listen server: **`"sv_cheats" = "0"`** (production lobby security blocks `setpos`/`god`/`script_execute`; we did NOT weaken production server rules).
+  - Because cheat-assisted saferoom teleportation is unavailable under `sv_cheats 0` and autonomous 5-floor traversal is an automation boundary (while real `+use` checkpoint-door -> `InfoChangelevel` -> `map_transition` -> `Host_Changelevel` was already proven in Sections 40–41), this harness triggers `Host_Changelevel` via legitimate non-cheat Host `changelevel c1m2_streets` (zero manual `connect` anywhere).
+- **Exact Linux lobby-session continuity evidence across `Host_Changelevel` (zero manual reconnect):**
+  - Host `changelevel c1m2_streets` -> **`---- Host_Changelevel ----`** -> **`Map: c1m2_streets`** loaded automatically on **BOTH** Host and Client (`VSCRIPT: Running mapspawn.nut` + `VSCRIPT: Running anv_mapfixes.nut` on both chapters).
+  - Continuous SteamIDs, userids (`#2`, `#3`), and connection timers across map change (zero disconnect/drop/reservation rejection):
+    - Host `status`: `# 2 1 "LinuxHost" STEAM_1:1:19867136 00:53 -> 01:41 -> 01:53 active 20000 127.0.0.1:27005` + `# 3 2 "LinuxClient" STEAM_1:0:19867137 00:52 -> 01:41 -> 01:53 active 20000 127.0.0.1:27006`.
+    - Client `status`: `# 2 1 "LinuxHost" STEAM_1:1:19867136 01:44 active 20000` + `# 3 2 "LinuxClient" STEAM_1:0:19867137 01:43 active 20000`.
+  - **Post-transition active Client replication on `c1m2_streets`:** Real X11 `w` hold (`3.0s`) displaced Client **`54.50` Hammer units** (`(2441.36, 5080.04, 510.03)` -> `(2439.25, 5025.58, 510.33)`), and active (non-SPEC) Client `say lobby_chap_trans_ok` replicated verbatim to Host (`LinuxClient :  lobby_chap_trans_ok`).
+  - **Zero errors & post-transition dual `/proc/<pid>/maps` zero-retail audits:** Host **`0` VScript / `0` sound / `0` crashes**, **`140` executable mappings (`27` game binaries, `0` retail)**; Client **`0` VScript / `0` sound / `0` crashes**, **`140` executable mappings (`27` game binaries, `0` retail)**.
+- **Remaining gaps:** Autonomous unaided full-chapter traversal under `sv_cheats 0` to reach the end saferoom door in a live lobby session.
+
+
 
 
 
