@@ -91,3 +91,37 @@ This document records the live 32-bit (WOW64) loaded-module inventory of the val
 ## 4. Recommended Next Implementation Target
 
 Start with **Priority 1 (`bin\unicode.dll`) + Priority 2 (`bin\vaudio_miles.dll`)**: together they are ~300 lines of clean Win32 C++ with zero proprietary dependencies and immediately eliminate **9 of the 12** remaining loaded retail `depot_551` binaries (the only remaining hard proprietary dependency plus the entire 8-binary RAD Miles stack). Completing Priority 3 (omitting or stubbing optional `chromehtml.dll`/`libcef.dll`/`icudt.dll`) then brings Windows to **0 loaded retail `depot_551` binaries**, matching the Linux milestone.
+
+---
+
+## 5. Implemented & Validated: Win32 `unicode.dll` + `vaudio_miles.dll` Replacements
+
+### Implementations & Build (`replacements/windows/build.ps1`, MSVC 2010 Win32 `/O2 /MT /W3 /EHsc`)
+
+- **`bin\unicode.dll`** (`replacements/windows/unicode_win32.cpp`):
+  - Clean-room Win32 implementation of `IUnicodeWindows` (`VENGINEUNICODE001`, 4 virtual methods from `public/unicode/unicode.h`: `DefWindowProcW`, `CreateWindowExW`, `RegisterClassW`, `UnregisterClassW`) delegating directly to native Windows NT `W` APIs (`user32.lib`, single `CreateInterface` export, zero `tier0.dll` or `unicows.dll` dependency).
+  - Artifact: **`37,888 B`**, `sha256: c04e382bfcc44b1d3d6690a6ae2a585575b99a6be3feb124c8d0ddddd1ee9226`.
+- **`bin\vaudio_miles.dll`** (`replacements/windows/vaudio_miles_drmp3.cpp`):
+  - Clean FOSS Win32 implementation of `IVAudio` (`VAudio002`, `CreateMP3StreamDecoder`, `DestroyMP3StreamDecoder`, `CreateMilesAudioEngine` -> `NULL` Bink-only fail-closed, `DestroyMilesAudioEngine` safe no-op, single `CreateInterface` export, zero `mss32.dll` or RAD plugin dependency).
+  - Backed by single-header public-domain/MIT-0 **`dr_mp3.h`** (`mackron/dr_libs` commit `dfbebc36e7a17a0f9511798c1bd77d96f0e74413`, SHA-256 `bd539c0cafee96a73b6075607aa3caae375ca1eda7eeb8479b87b33b16212570`), fetched & hash-verified at build time — chosen over `libmpg123` on Windows because MSVC 2010 compiles `dr_mp3.h` natively with zero external DLLs or GNU autotools dependency.
+  - Artifact: **`122,368 B`**, `sha256: 218d5f7a9712729abbde41bd358b8fc076b9197adee33af1863daaff11cc8163`.
+
+### Direct Win32 Interface Harness Evidence (`replacements/windows/validate_win32_replacements.py`)
+
+- **`unicode.dll`:** `CreateInterface("VENGINEUNICODE001")` succeeded; `RegisterClassW` -> `CreateWindowExW` (Unicode title `L"L4D2 Unicode Test \x03A9"`) -> `GetWindowTextW` exact match (`title_match=1`) -> `DefWindowProcW(WM_NULL)=0` -> `DestroyWindow` -> `UnregisterClassW=1`.
+- **`vaudio_miles.dll`:**
+  - `CreateInterface("VAudio002")` succeeded (`rc=0`); `CreateMilesAudioEngine() = NULL`.
+  - **44100 Hz stereo MP3** (`tone_44k_stereo.mp3`, `33,017 B`, L=440 / R=660 Hz, 2.000 s): `rate=44100`, `ch=2`, `bits=16`, `decoded=352,800 B` (**exact `2.000 s`**, 87 chunks), `pos=352,800`, `postEof=0`, `rms=10747.8`, `freq=(439.0, 660.0) Hz`; `SetPosition(0)` rewind re-decoded identical `352,800 B` (`rms=10747.8`, `439.0 / 660.0 Hz`).
+  - **22050 Hz mono ID3v2 MP3** (`tone_22k_mono_id3.mp3`, `13,014 B`, 880 Hz, 1.500 s): `rate=22050`, `ch=1`, `bits=16`, `decoded=65,758 B` (`1.491 s`, 17 chunks), `pos=65,758`, `postEof=0`, `rms=9404.1`, `freq=879.9 Hz`.
+  - **Edge / error cases:** Empty (`0 B`), non-MPEG garbage (`4096 B`), and `NULL` event handler all returned `CreateMP3StreamDecoder() == NULL` cleanly with zero crashes.
+
+### Scratch Runtime Live Validation (`%TEMP%\l4d2-win-scratch-rt`, `+map c1m1_hotel`)
+
+- Substituted both replacement DLLs into a scratch runtime copy (canonical `runtime\` untouched) and deleted all 7 RAD Miles binaries (`mss32.dll`, `mssmp3.asi`, `mssdolby.flt`, `mssds3d.flt`, `mssdsp.flt`, `msseax.flt`, `msssrs.flt`).
+- Boot reached `Redownloading all lightmaps` at `t=16.0s` with **`0` `Failed to load sound` warnings** and zero crashes.
+- **Live loaded-module diff (`CreateToolhelp32Snapshot(TH32CS_SNAPMODULE|TH32CS_SNAPMODULE32)`):**
+  - Replaced: `bin\unicode.dll` (`c04e382bfcc4`, `[LOCAL/REPLACEMENT]`) and `bin\vaudio_miles.dll` (`218d5f7a9712`, `[LOCAL/REPLACEMENT]`) loaded cleanly.
+  - Eliminated (**7** RAD Miles binaries -> **`0` loaded**): `mss32.dll`, `mssmp3.asi`, `mssdolby.flt`, `mssds3d.flt`, `mssdsp.flt`, `msseax.flt`, `msssrs.flt`.
+  - Remaining retail `depot_551` loaded modules dropped from **12 -> 3** (**ONLY** optional CEF/ChromeHTML: `bin\chromehtml.dll`, `bin\libcef.dll`, `bin\icudt.dll`).
+- **Caveats:** `OnSeek` in `CDrMp3AudioStream` does not support `DRMP3_SEEK_END` (not exposed by `IAudioStreamEvent`); live in-engine playback of a game `.mp3` asset was not separately triggered on `c1m1_hotel`.
+

@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 REPO = Path(r"C:\Users\Administrator\repos\l4d2-reconstruction")
-RUNTIME = REPO / "runtime"
+RUNTIME = Path(os.environ.get("RUNTIME_DIR", str(REPO / "runtime")))
 DEPOT_551 = REPO / "steamcmd" / "steamapps" / "content" / "app_550" / "depot_551"
 OUT_JSON = Path(os.environ.get("TEMP", r"C:\Temp")) / "win_runtime_inventory.json"
 
