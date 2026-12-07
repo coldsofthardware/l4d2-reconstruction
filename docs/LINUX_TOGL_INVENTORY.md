@@ -958,6 +958,28 @@ Extracting the retail 2021 `server.so` global registration block after `Script_G
   - `S_StartSound` reached the mixer for ambient fire, music, footsteps, voice lines, infected alerts, pistol fire, and bullet impacts, but logged `Failed to load sound '...wav'` because our local scratch runtime mounts `depot_551` (common) + `depot_554` (Linux binaries) without Steam's separate English audio depot (`pistol_fire.wav` / `sound/weapons` are not in `depot_551/left4dead2/pak01_dir.vpk`).
   - **Limitation:** Headless WSL2 with `SDL_AUDIODRIVER=dummy` cannot prove audible speaker output; real hardware audio playback and audio-depot mounting remain for desktop/audio validation.
 
+---
+
+## 27. Missing-Audio-Asset Validation (`depot_552/left4dead2/sound`)
+
+### Depot Inventory & Root Cause
+
+- Confirmed that Steam App `550` splits base English/shared `.wav` audio and `sound.cache` into **`depot_552`** (`depot_552/left4dead2/sound/`), whereas `depot_551/left4dead2/pak01_dir.vpk` does not contain `sound/weapons/pistol/gunfire/pistol_fire.wav`, `sound/physics/concrete/concrete_impact_bullet1.wav`, `sound/weapons/fx/rics/ric2.wav`, or `sound/ambient/fire/exterior_fire01_stereo.wav`.
+- Verified all missing paths exist in legal local `depot_552/left4dead2/sound/` (`pistol_fire.wav` `179,314 B`, `concrete_impact_bullet1.wav` `149,434 B`, `ric2.wav` `179,610 B`, `exterior_fire01_stereo.wav` `555,266 B`, `sound.cache` `2,860,327 B`).
+- Updated `replacements/linux/test_stack18_linux.sh` to symlink `$DEPOT_AUDIO/left4dead2/sound` (default `depot_552`) into the scratch runtime only when present locally (zero audio assets committed to Git).
+
+### Re-Validation Outcome (`+map c1m1_hotel`, `SDL_AUDIODRIVER=dummy`, no `-nosound`)
+
+- **Classification:** Pure **missing scratch-mount asset** (`depot_552`), NOT a decoder/load defect and NOT a mixer/device failure. No engine source fix required.
+- **Before vs after mounting `depot_552/left4dead2/sound`:**
+  - `S_StartSound: Failed to load sound`: **>100 warnings -> `0`** (including pistol fire, concrete/plaster impacts, ricochets, ambient fire, footsteps, voice lines, music, and infected).
+  - `Invalid sample rate`: **`0`**.
+  - `SDL_OpenAudioDevice` / ALSA errors: **`0`**.
+  - `soundinfo`: `Sound Device: SDL`, `Channels: 2`, `Samples: 32768`, `Bits/Sample: 16`, `Rate: 44100`, **`total_channels: 81`** (up from `65` when `.wav`s were missing), with live decoded mixer channel `64: timeleft(1.000000) looped(1) (ambient/fire/exterior_fire01_stereo.wav sc:22050`.
+  - Interactive X11 controls regression-verified in the same run (`yaw 154.99° -> 136.84°`, `pos (518.00, 5631.93) -> (416.03, 5690.22)`, primary fire + `94.13%` delta, `0` VScript errors).
+- **Explicit limitation:** Headless WSL2 with `SDL_AUDIODRIVER=dummy` proves asset lookup, WAV decoding, and SDL mixer channel submission, but cannot prove audible speaker output (requires a Linux host with physical/PulseAudio/PipeWire audio).
+
+
 
 
 

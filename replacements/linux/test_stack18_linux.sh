@@ -10,6 +10,7 @@ set -euo pipefail
 # Plus temporary validation-only 2013 libsteam_api.so (USE_2013_STEAM_API=1).
 
 DEPOT_CONTENT="${DEPOT_CONTENT:-/mnt/c/Users/Administrator/repos/l4d2-reconstruction/steamcmd/steamapps/content/app_550/depot_551}"
+DEPOT_AUDIO="${DEPOT_AUDIO:-/mnt/c/Users/Administrator/repos/l4d2-reconstruction/steamcmd/steamapps/content/app_550/depot_552}"
 DEPOT_LINUX="${DEPOT_LINUX:-/mnt/c/Users/Administrator/repos/l4d2-reconstruction/steamcmd/steamapps/content/app_550/depot_554}"
 SRC_ROOT="${SRC_ROOT:-/mnt/c/Users/Administrator/repos/left-4-dead-2}"
 CORE_DIR="${CORE_DIR:-/var/tmp/l4d2-linux-core}"
@@ -41,6 +42,10 @@ for item in "$DEPOT_CONTENT"/*; do
     ln -s "$item" "$SCRATCH/$base"
   fi
 done
+
+if [ -d "$DEPOT_AUDIO/left4dead2/sound" ] && [ ! -e "$SCRATCH/left4dead2/sound" ]; then
+  ln -s "$DEPOT_AUDIO/left4dead2/sound" "$SCRATCH/left4dead2/sound"
+fi
 
 cp -a "$DEPOT_LINUX/hl2_linux" "$SCRATCH/hl2_linux"
 chmod +x "$SCRATCH/hl2_linux"
