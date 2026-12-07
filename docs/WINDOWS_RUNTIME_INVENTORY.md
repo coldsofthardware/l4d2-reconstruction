@@ -164,5 +164,30 @@ Validated via `replacements/windows/validate_gameplay_windows.py` against `%TEMP
 - **Live Toolhelp audit during active gameplay:** `124` loaded 32-bit modules (`29` non-OS: `28` source-built/replacement game modules + `Windows Defender\MpOav.dll`), **`0` retail `depot_551` executable binaries** (`0` Miles, `0` CEF, `0` Bink, `0` external Steam client).
 - **Audio status & limits:** `0` `Failed to load sound` warnings; however, `soundinfo` reported `Sound system not started` and `Unable to initialize DirectSoundCapture` because this headless Windows VM has no Windows audio output/capture endpoint. Physical speaker output and DirectSound mixing remain unvalidated on this VM.
 
+---
+
+## 8. Validated: Two-Instance Windows LAN / Listen-Server Multiplayer on the Zero-Retail Runtime
+
+Validated via `replacements/windows/validate_lan_mp_windows.py` using two zero-retail scratch runtimes (`%TEMP%\l4d2-win-scratch-rt` Host + `%TEMP%\l4d2-win-scratch-rt2` Client; canonical `runtime\` and `windows` branch untouched; zero binary rebuilds):
+
+- **Per-process isolation:** `-multirun` (bypasses `hl2_singleton_mutex`), distinct `L4D2_STEAM_ID` (`76561198000000001` vs `76561198000000002`), distinct `L4D2_PLAYER_NAME` (`WinHost` vs `WinClient`), distinct `TEMP`/`TMP`, distinct UDP ports (`27015`/`27005` vs `27016`/`27006`), connected over non-loopback IPv4 `172.29.192.1:27015`.
+- **Connection, offline Steam auth, & legacy Steam sockets:**
+  - Host opened `NS_SERVER (virtual port 27015) : listen socket handle(2147483649)` and `NS_CLIENT (virtual port 27005) : listen socket handle(2147483650)`.
+  - Client connected over UDP (`Client "WinClient" connected (172.29.192.1:27006).`), passed offline Steam auth, and loaded `c1m1_hotel` (`Redownloading all lightmaps` at `t=24.4s`) with `0` kicks/drops and `0` steady-state packet loss.
+- **Replicated multiplayer state (observed on BOTH Host and Client `status`):**
+  - Host `status`: `# 2 1 "WinHost" STEAM_1:1:19867136 active loopback`, `# 6 5 "WinClient" STEAM_1:0:19867137 active 172.29.192.1:27006`, `# 4 "Rochelle" BOT active`, `# 5 "Ellis" BOT active`.
+  - Client `status`: `# 2 1 "WinHost" STEAM_1:1:19867136 active`, `# 6 5 "WinClient" STEAM_1:0:19867137 active`, `# 4 "Rochelle" BOT active`, `# 5 "Ellis" BOT active` (third survivor bot taken over by `WinClient`, replicated on both sides).
+- **Client input & replication:**
+  - Client `W` hold (`2.5 s`) moved `WinClient` from `(636.67, 5710.67, 2910.03)` -> `(750.97, 5730.15, 2912.31)` (**`115.95` Hammer units** at constant `yaw=5.65°`).
+  - Host logged `WinClient unpaused the game` and **`10` `weapon_fire` events** during the session.
+- **Live 32-bit Toolhelp audit in BOTH PIDs during active multiplayer:**
+  - **Host:** `124` loaded modules (`29` non-OS = `28` source-built/replacement game binaries + `Windows Defender\MpOav.dll`), **`0` retail `depot_551` executable binaries**.
+  - **Client:** `124` loaded modules (`29` non-OS = `28` source-built/replacement game binaries + `Windows Defender\MpOav.dll`), **`0` retail `depot_551` executable binaries**.
+- **Regression & limits:**
+  - `0` crashes and `0` `Failed to load sound` warnings on both Host and Client.
+  - Client VScript errors: **`0`**. Host VScript errors: **`1`** — pre-existing `windows` baseline `server.dll` error (`the index 'GetMapName' does not exist` in `mapspawn.nuc line [33]`, since `server.dll` was not rebuilt in this milestone; `0` new errors).
+  - Headless Windows VM has no audio output/capture endpoint (`DirectSoundCapture` unavailable); audible playback, Windows voice transport, and WAN/lobby matchmaking remain outside this milestone.
+
+
 
 
