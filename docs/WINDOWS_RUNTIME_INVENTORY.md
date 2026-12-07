@@ -295,6 +295,25 @@ Ported the exact 4 byte-for-byte shared overlay files from `linux-togl-replaceme
   - Passed cleanly (`WinHost STEAM_1:1:19867136` + `WinClient STEAM_1:0:19867137` active on both sides, `Coach` + `Ellis` bots, Client `W`-hold displacement **`67.06` Hammer units**, **`10`** `weapon_fire` events logged on Host, **`0` Host / `0` Client VScript errors**, **`0` Host / `0` Client `Failed to load sound`**, live Toolhelp audit: **Host `124` mods (`29` non-OS, `0` retail)**, **Client `124` mods (`29` non-OS, `0` retail)**).
 - **Remaining gaps:** Matches Linux — mid-map crescendo/finale event progressions, remaining 42 intermediate/DLC maps, deferred VScript methods not triggered on spawn (`QueueSpeak`, `RushVictim`), and headless VM audio output/capture remain outside this boot matrix.
 
+---
+
+## 13. Validated: Campaign Finale Progression (`c2m5_concert` & `c1m4_atrium`, `validate_finale_progression_windows.py`)
+
+Ported the Linux finale progression harness (`8eecad2`) to Windows (`replacements/windows/validate_finale_progression_windows.py`) and executed both `c2m5_concert` (Dark Carnival Concert Finale, `type=2` `FINALE_CUSTOM_SCRIPTED`) and `c1m4_atrium` (Dead Center Atrium Scavenge Finale, `type=4` `FINALE_SCAVENGE`) on the zero-retail Windows scratch runtime (`server.dll` unchanged from `d4fcc45`: `8,926,720 B`, `sha256: 61ae83a4d24f5600e5e60bf969bcc983cb460ce15d6d404ae83a54ab0a9c681d`, **zero binary rebuilds needed**):
+
+- **`c2m5_concert` (Dark Carnival Concert Finale):**
+  - Entity I/O & progression: `stage_lights_button Press` -> `stage_escape_button Enable` + `ForceFinaleStart` -> `AdvanceFinaleState` -> `FinaleEscapeStarted` + `FinaleEscapeVehicleReadyForSurvivors`.
+  - Observed events & state: **`explain_stage_finale_start`**, live common infected active (`Director.GetCommonInfectedCount() == 8..10`), **`finale_vehicle_incoming`**, **`finale_vehicle_ready`**; **`0` VScript errors**, **`0` missing sound errors**, **`0` crashes**.
+  - Live 32-bit Toolhelp audit during active finale state: **`125` modules (`29` game, `0` retail `depot_551` hits)**.
+  - Divergence from Linux: higher native Windows FPS populated `8..10` common infected immediately (`0` on ~3 FPS Linux software OpenGL during the short wait), while `left_safe` remained `false` on `c2m5_concert` because the fast Windows boot fired `setpos` before the safe-area trigger settled (vs `left_safe=true` on Linux and on Windows `c1m4_atrium`).
+- **`c1m4_atrium` (Dead Center Atrium Scavenge Finale):**
+  - Entity I/O & progression: `button_elev_3rdfloor Press` -> `trigger_finale Enable` + `ForceFinaleStart` -> `@director runscriptcode "DirectorScript.MapScript.LocalScript.GasCanPoured()"` -> `FinaleEscapeStarted` + `FinaleWon`.
+  - Observed events & state: `4x player_left_checkpoint`, **`finale_start`**, **`explain_scavenge_goal`** (`GetScavengeItemsGoal() == 13`, `GetScavengeItemsRemaining() == 13`), **`player_left_start_area`** (`left_safe == true`), live common infected active (`common=6 -> 10`), `GasCanPoured()` callback clean, **`finale_vehicle_incoming`**; **`0` VScript errors**, **`0` missing sound errors**, **`0` crashes**.
+  - Live 32-bit Toolhelp audit during active finale state: **`125` modules (`29` game, `0` retail `depot_551` hits)**.
+- **Proven vs cheat-assisted boundary & remaining gaps:**
+  - **Proven production behavior:** Real `CFinaleTrigger` state machine, map entity I/O (`stage_lights_button`, `stage_escape_button`, `button_elev_3rdfloor`, `trigger_finale`, `@director`), Director/Scavenge VScript queries & `GasCanPoured()` callback, live common infected population, fired game events, and zero-retail Toolhelp status during active finale state.
+  - **Cheat-assisted steps:** Positioning and trigger dispatch used `sv_cheats 1`, `god 1`, `setpos`, `warp_all_survivors_here`, and `ent_fire`; full real-time multi-minute combat, pouring all 13 physical gascans into `pour_target`, and boarding the rescue vehicle for `finale_win` remain unautomated.
+
 
 
 
