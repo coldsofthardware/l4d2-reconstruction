@@ -429,6 +429,35 @@ Validated production `PlayerSaveData::Save` / `PlayerSaveData::Restore` (`game/s
   - Host: **`0` VScript / `0` sound / `0` crashes**, **`124` modules (`28` game, `0` retail)**; Client: **`0` VScript / `0` sound / `0` crashes**, **`124` modules (`28` game, `0` retail)**.
 - **Remaining gaps:** Dead-survivor 50-HP checkpoint respawn path (`playerchangelevel.cpp:1889`), weapon upgrade-pack ammo (incendiary/explosive/laser), and matching Linux carry-state regression.
 
+---
+
+## 19. Validated: Phase 1 Cross-Machine LAN Lobby Discovery & Cross-OS Windows <-> WSL2 Linux Quick Match (`steam_api.dll`)
+
+Ported the Phase 1 LAN-only `ISteamMatchmaking009` backend (`replacements/steam/steam_lan_matchmaking.h`, `steam_matchmaking_l4d2.h`, `steam_api_l4d2.cpp`, `steam_platform_compat.h`, `build.ps1` with `ws2_32.lib` and Win32 `SIO_GET_INTERFACE_LIST` per-interface directed broadcast enumeration) to Win32 (`steam_api.dll` only — **zero changes** to `engine`, `server`, `client`, or `matchmaking`; internet/WAN/server-browser/invite/cloud/workshop/stats remain fail-closed; canonical `windows` untouched).
+
+- **Rebuilt Win32 Artifact (`steam_api.dll`, MSVC 2010 `/O2 /MT`, zero warnings):**
+  - Size: **`265,728` bytes**
+  - SHA-256: `8750d1638d83b3e0fe2cce8c920331699a5f22840af49856908569a57805c445`
+- **1. Windows `lan_only`, Legacy `file_only`, and Cross-OS ABI Proof (`replacements/steam/validate_lan_matchmaking_windows.py`):**
+  - **Windows `lan_only` ABI:** Full `ISteamMatchmaking009` lifecycle (`CreateLobby`, filtered `RequestLobbyList`, pre-join `GetLobbyData`, `JoinLobby`, `LobbyChatUpdate_t(Entered)`, `SetLobbyMemberData`, live `SetLobbyData`, bidirectional binary `SendLobbyChatMsg` with edge bytes `0x00,0x0A,0x0D,0x7F,0x80,0xFE,0xFF` exact `14 B` & `13 B` match, `SetLobbyGameServer` -> `LobbyGameCreated_t`, `LeaveLobby` -> `LobbyChatUpdate_t(Left)`), **`host_lobby_files=0 client_lobby_files=0`**.
+  - **Windows `file_only` regression:** Identical full lifecycle via shared directory, **`0` remaining lobby files**.
+  - **Cross-OS ABI (`Windows Host 172.29.192.1 <-> WSL2 Linux Client 172.29.192.82`, `lan_only`, `0` shared lobby files):** Full lifecycle passed across distinct OSes & IPv4s; WSL2 `eth0` `AF_PACKET` capture recorded `1` UDP `L4D2_LAN_QUERY` (`172.29.192.82 -> 172.29.207.255:27045`, `ttl=1`, `16 B`), `1` UDP `L4D2_LAN_OFFER` (`172.29.192.1:27045 -> 172.29.192.82`, `ttl=1`, `133 B`), and `13` TCP `L4TC` frames (`types 1,2,3,4,5,6,8,10,11`).
+- **2. Real Windows Game-UI `lan_only` Quick Match (`replacements/windows/validate_lan_lobby_crossos_windows.py`):**
+  - Two live zero-retail `left4dead2.exe` instances (`L4D2_LAN_MM_MODE=lan_only`, **`lobby_files: host=0 client=0`**, **zero manual `connect`**): Host created Public + Local Server lobby -> Client joined via `Play Campaign -> Quick Match` -> Host clicked `START THE GAME` -> both loaded `c1m1_hotel` (`20.0s`), Host `status` showed `WinLanUIHost` + `WinLanUIClient` active, Client movement **`2395.53` Hammer units**, `say win_lan_only_ok` replicated to Host, dual Toolhelp audits **`125` modules (`29` game, `0` retail)** on both PIDs.
+- **3. Full Live Cross-OS Game-UI Proof: Windows Host (`172.29.192.1` / `172.16.255.2`) <-> WSL2 Linux Client (`172.29.192.82`, Xvfb `:95`) (`replacements/windows/validate_lan_lobby_crossos_windows.py`):**
+  - Distinct OSes, distinct IPv4 addresses, `L4D2_LAN_MM_MODE=lan_only`, **`win_host_lobby_files=0`, `linux_client_lobby_files=0`**, **zero manual `connect`**.
+  - Windows Host (`left4dead2.exe`) created Public + Local Server lobby via Win32 UI -> WSL2 Linux Client (`hl2_linux`) discovered & joined via real X11 `Play Campaign -> Quick Match` -> Windows Host clicked `START THE GAME` -> WSL2 Linux Client loaded `c1m1_hotel` (`50.0s`).
+  - Live Windows Host `status` confirmed both active: `# 2 1 "WinCrossHost" STEAM_1:1:19867386 active` + `# 3 2 "LinuxCrossClient" STEAM_1:0:19867387 active 172.16.255.2:54038`.
+  - Linux Client `W` movement **`2433.11` Hammer units**, `say crossos_lan_ok` replicated to Windows Host (`chat_replicated=True`), Windows Host **`0` VScript / `0` sound errors**, dual zero-retail audits: Windows Host Toolhelp **`125` modules (`29` game, `0` retail)** + Linux Client `/proc/<pid>/maps` **`140` mappings (`27` game, `0` retail)**.
+  - **Raw `AF_PACKET` capture on WSL2 `eth0`:** `1` UDP `L4D2_LAN_QUERY` (`172.29.192.82:58780 -> 172.29.207.255:27045`, `ttl=1`, `16 B`), `1` UDP `L4D2_LAN_OFFER` (`172.29.192.1:27045 -> 172.29.192.82:58780`, `ttl=1`, `837 B`), **`59` TCP `L4TC` frames** (`172.29.192.82:44992 <-> 172.29.192.1:60855`), **`1` UDP `C2S_CONNECT`**, and **`209` Client->Host + `939` Host->Client UDP game packets**.
+- **4. Post-Rebuild Windows Regressions:**
+  - `validate_lan_mp_windows.py` (2-player direct-connect): **PASS** (`49.52` Hammer units, `10` `weapon_fire`, `0` VScript/sound errors, `124` modules / `0` retail on both PIDs).
+  - `validate_lobby_ui_windows.py` (legacy file-mode Windows Game UI): **PASS** (`21.0s` load, `117.45` Hammer units, `chat_say=True`, `0` VScript/sound errors, `125` modules / `0` retail on both PIDs).
+- **Operational note & remaining limitations:**
+  - **Multi-homed Windows Host `+ip`:** Passing `+ip <if_ip>` to a listen-server Host restricts `NS_SERVER` to that IP and prevents the Host's own local client from connecting to `127.0.0.1:27015`; leave `+ip` unset so `NS_SERVER` binds `0.0.0.0:27015`.
+  - **Remaining limitations:** Reverse cross-OS direction (WSL2 Linux Host -> Windows Client) was not separately exercised (Linux listen server requires `/etc/hosts` LAN IPv4 resolution as noted in `docs/LAN_DISCOVERY_DESIGN.md`); Windows Firewall was disabled in this VM (production Windows hosts need inbound allow rules for UDP `27045`, ephemeral TCP lobby port or `L4D2_LAN_MM_TCP_PORT`, and UDP `27015`); Phase 2 `ISteamMatchmakingServers002::RequestLANServerList` (`A2S_INFO`) remains optional/unimplemented.
+
+
 
 
 

@@ -7,9 +7,7 @@
 #define STEAM_API_EXPORTS
 #define VERSION_SAFE_STEAM_API_INTERFACES
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
+#include "steam_platform_compat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -123,12 +121,19 @@ static void SteamTraceFlushSummary()
 	LeaveCriticalSection( &g_TraceLock );
 }
 
+#ifdef _WIN32
 BOOL WINAPI DllMain( HINSTANCE, DWORD reason, LPVOID )
 {
 	if ( reason == DLL_PROCESS_DETACH )
 		SteamTraceFlushSummary();
 	return TRUE;
 }
+#else
+__attribute__((destructor)) static void SteamTraceOnUnload()
+{
+	SteamTraceFlushSummary();
+}
+#endif
 
 static CSteamID GetLocalSteamID()
 {
@@ -136,7 +141,7 @@ static CSteamID GetLocalSteamID()
 	DWORD n = GetEnvironmentVariableA( "L4D2_STEAM_ID", buf, sizeof( buf ) );
 	if ( n > 0 && n < sizeof( buf ) )
 	{
-		unsigned __int64 v = _strtoui64( buf, NULL, 10 );
+		uint64 v = (uint64)_strtoui64( buf, NULL, 10 );
 		if ( v != 0 )
 			return CSteamID( (uint64)v );
 	}
@@ -733,13 +738,13 @@ public:
 	virtual bool RequestLobbyData( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "RequestLobbyData" ); return L4D2OfflineMM::g_OfflineMM.RequestLobbyData( steamIDLobby.ConvertToUint64() ); }
 	virtual void SetLobbyGameServer( CSteamID steamIDLobby, uint32 unGameServerIP, uint16 unGameServerPort, CSteamID steamIDGameServer ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyGameServer" ); L4D2OfflineMM::g_OfflineMM.SetLobbyGameServer( steamIDLobby.ConvertToUint64(), unGameServerIP, unGameServerPort, steamIDGameServer.ConvertToUint64() ); }
 	virtual bool GetLobbyGameServer( CSteamID steamIDLobby, uint32 *punGameServerIP, uint16 *punGameServerPort, CSteamID *psteamIDGameServer ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyGameServer" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) || ( st.gsIP == 0 && st.gsPort == 0 ) ) return false; if ( punGameServerIP ) *punGameServerIP = st.gsIP; if ( punGameServerPort ) *punGameServerPort = st.gsPort; if ( psteamIDGameServer ) *psteamIDGameServer = CSteamID( st.gsID ); return true; }
-	virtual bool SetLobbyMemberLimit( CSteamID steamIDLobby, int cMaxMembers ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyMemberLimit" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.maxMembers = cMaxMembers; st.rev++; L4D2OfflineMM::WriteLobbyFile( st ); return true; }
+	virtual bool SetLobbyMemberLimit( CSteamID steamIDLobby, int cMaxMembers ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyMemberLimit" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.maxMembers = cMaxMembers; st.rev++; return L4D2OfflineMM::g_OfflineMM.CommitHostLobbyMeta( st ); }
 	virtual int GetLobbyMemberLimit( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyMemberLimit" ); L4D2OfflineMM::LobbyState st; return L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ? st.maxMembers : 0; }
-	virtual bool SetLobbyType( CSteamID steamIDLobby, ELobbyType eLobbyType ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyType" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.lobbyType = (int)eLobbyType; st.rev++; L4D2OfflineMM::WriteLobbyFile( st ); return true; }
-	virtual bool SetLobbyJoinable( CSteamID steamIDLobby, bool bLobbyJoinable ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyJoinable" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.joinable = bLobbyJoinable ? 1 : 0; st.rev++; L4D2OfflineMM::WriteLobbyFile( st ); return true; }
+	virtual bool SetLobbyType( CSteamID steamIDLobby, ELobbyType eLobbyType ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyType" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.lobbyType = (int)eLobbyType; st.rev++; return L4D2OfflineMM::g_OfflineMM.CommitHostLobbyMeta( st ); }
+	virtual bool SetLobbyJoinable( CSteamID steamIDLobby, bool bLobbyJoinable ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyJoinable" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.joinable = bLobbyJoinable ? 1 : 0; st.rev++; return L4D2OfflineMM::g_OfflineMM.CommitHostLobbyMeta( st ); }
 	virtual CSteamID GetLobbyOwner( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyOwner" ); L4D2OfflineMM::LobbyState st; if ( L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) && st.ownerID != 0 ) return CSteamID( st.ownerID ); return GetLocalSteamID(); }
-	virtual bool SetLobbyOwner( CSteamID steamIDLobby, CSteamID steamIDNewOwner ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyOwner" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.ownerID = steamIDNewOwner.ConvertToUint64(); st.rev++; L4D2OfflineMM::WriteLobbyFile( st ); return true; }
-	virtual bool SetLinkedLobby( CSteamID steamIDLobby, CSteamID steamIDLobbyDependent ) { SteamTraceMethod( "ISteamMatchmaking", "SetLinkedLobby" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.linkedLobbyID = steamIDLobbyDependent.ConvertToUint64(); st.rev++; L4D2OfflineMM::WriteLobbyFile( st ); return true; }
+	virtual bool SetLobbyOwner( CSteamID steamIDLobby, CSteamID steamIDNewOwner ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyOwner" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.ownerID = steamIDNewOwner.ConvertToUint64(); st.rev++; return L4D2OfflineMM::g_OfflineMM.CommitHostLobbyMeta( st ); }
+	virtual bool SetLinkedLobby( CSteamID steamIDLobby, CSteamID steamIDLobbyDependent ) { SteamTraceMethod( "ISteamMatchmaking", "SetLinkedLobby" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.linkedLobbyID = steamIDLobbyDependent.ConvertToUint64(); st.rev++; return L4D2OfflineMM::g_OfflineMM.CommitHostLobbyMeta( st ); }
 };
 class CSteamMatchmakingServersOffline : public ISteamMatchmakingServers
 {

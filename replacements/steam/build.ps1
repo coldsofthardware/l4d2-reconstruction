@@ -20,7 +20,7 @@ $obj = Join-Path $objDir 'steam_api_l4d2.obj'
 $dll = Join-Path $OutDir 'steam_api.dll'
 $pubInc = Join-Path $SourceRoot 'public'
 
-$cmd = "`"$vcvars`" >nul 2>&1 && cl /nologo /O2 /MT /W3 /EHsc /I`"$pubInc`" /c /Fo`"$obj`" `"$cpp`" && link /nologo /DLL /OUT:`"$dll`" /DEF:`"$def`" `"$obj`""
+$cmd = "`"$vcvars`" >nul 2>&1 && cl /nologo /O2 /MT /W3 /EHsc /I`"$pubInc`" /c /Fo`"$obj`" `"$cpp`" && link /nologo /DLL /OUT:`"$dll`" /DEF:`"$def`" `"$obj`" ws2_32.lib"
 cmd /c $cmd
 if ($LASTEXITCODE -ne 0) {
     throw "steam_api.dll build failed with exit code $LASTEXITCODE"
