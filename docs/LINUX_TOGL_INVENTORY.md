@@ -1407,6 +1407,28 @@ Ported `replacements/windows/validate_carry_state_windows.py` to Linux as `repla
   - `replacements/linux/validate_lan_mp_linux.py` (two-instance LAN direct-connect): **PASS** (both alive, `2 humans`, exit `0`).
 - **Design Reference:** See `docs/LAN_DISCOVERY_DESIGN.md` for the full 2013 source trace, wire protocol, and remaining Windows / cross-OS steps.
 
+---
+
+## 45. Full 57-Map Official Campaign Matrix & Carry-State Edge Cases (Linux Zero-Retail)
+
+Extended `replacements/linux/validate_campaign_matrix_linux.py` (`--remaining` / `--all`) to cover all **42** remaining intermediate and DLC campaign maps (bringing total validated coverage to all **57** official campaign chapters across all 14 campaigns), and added `replacements/linux/validate_carry_edge_cases_linux.py` for production carry-state edge cases across real X11 `+use` checkpoint-door transitions (`c1m1_hotel -> c1m2_streets`).
+
+- **No binary changes required:** Existing zero-retail Linux `server.so` (`21,124,072` bytes, `sha256: 5f22305c9bd6eff06fae6b1b7372d9060fbde3bf1758d08a0f94a588c1d4894f`) and `libsteam_api.so` (`360,196` bytes, `sha256: dcc2b2e0ca95013c399db7f4ab1eff138bf5f9b52ae21c8167b5681cd837725f`) required zero rebuilds — zero new VScript compatibility gaps were exposed across all 42 intermediate and DLC maps.
+- **Part 1 — Remaining 42-Map Matrix (`validate_campaign_matrix_linux.py --remaining`):**
+  - **Booted:** **`42/42`** (`c1m2_streets`..`c13m4_cutthroatcreek`; combined with the 15 opening/finale chapters in Section 36 = **`57/57`** official campaign chapters).
+  - **Zero crashes:** **`42/42`**.
+  - **Zero VScript errors:** **`42/42`**.
+  - **Active NextBot simulation:** **`42/42`**.
+  - **Active `mapspawn.nut` / `anv_mapfixes.nut` scripts:** **`42/42`**.
+  - **Zero-retail `/proc/<pid>/maps` audit:** **`42/42`** (`140` executable mappings, `27` game binaries, `0` retail hits on every map).
+  - **Zero missing sounds:** **`41/42`** (`56/57` combined).
+    - **1 remaining non-fatal sound load warning on `c13m3_memorialbridge`:** `S_StartSound: Failed to load sound 'physics/metal/vehicle_rollover2.wav', file probably missing from disk/repository`. The file exists on disk at `update/sound/physics/metal/vehicle_rollover2.wav` (`160,814` bytes, valid RIFF/WAVE PCM) and is indexed in `update/sound/sound.cache`, and the map boots and runs cleanly with zero crashes and zero VScript errors; on Windows the identical map passes with `0` missing sounds (`42/42`). Cause is an unfixed Linux `sound.cache`/search-path lookup quirk for this `update/`-layered WAV.
+- **Part 2 — Carry-State Edge Cases (`validate_carry_edge_cases_linux.py`, `c1m1_hotel -> c1m2_streets`, real X11 `+use` `'e'` checkpoint door):**
+  - **PASS** (exit `0`, zero binary/code fixes needed):
+    - **Dead survivors -> 50 HP respawn:** Both human `LinuxClient` (`char=1`, `life=1` pre-close) and bot `Ellis` (`char=3`, `life=1` pre-close) respawned ALIVE (`life=512`, `hp=50`, `temp_hp=0.00`) in `c1m2_streets` per `PlayerSaveData` / `CheckpointRespawn` semantics.
+    - **Deployed upgrade packs & upgraded ammo carry:** Deployed `upgrade_ammo_incendiary` + `upgrade_ammo_explosive` packs spawned cleanly. `LinuxHost` retained `weapon_rifle_ak47(clip=27,upg=5,uammo=27)` (`UPGRADE_INCENDIARY_AMMO | UPGRADE_LASER_SIGHT`) + carried `slot3=weapon_upgradepack_incendiary`; living bot `Coach` retained `weapon_autoshotgun(clip=7,upg=2,uammo=7)` (`UPGRADE_EXPLOSIVE_AMMO`) + carried `slot3=weapon_upgradepack_explosive`.
+    - **Zero-error & dual `/proc/<pid>/maps` audits:** `0` VScript errors, `0` sound errors, `0` crashes on both Host and Client; Host `140` mappings (`27` game, `0` retail) and Client `140` mappings (`27` game, `0` retail).
+
 
 
 
