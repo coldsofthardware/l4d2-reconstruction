@@ -1,3 +1,6 @@
+#ifdef __GNUC__
+#pragma implementation "ivp_controller_airboat.h"
+#endif
 //========= Copyright © 1996-2002, Valve LLC, All rights reserved. ============
 //
 // Purpose: 4-Wheel Vehicle attempt at a airboat!

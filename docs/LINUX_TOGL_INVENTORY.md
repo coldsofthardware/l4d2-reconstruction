@@ -1047,6 +1047,37 @@ Before this milestone, the Linux build scripts linked against **15 Valve-owned**
 - Active client-runtime `.so` modules still loaded from `depot_554`: **`datacache.so`**, **`vphysics.so`**, **`vscript.so`**, **`scenefilecache.so`** (all 4 have source in the 2013 tree for future source-build milestones).
 - Unused/optional retail modules still symlinked in scratch: `serverbrowser.so`, `bugreporter_public.so`, `vaudio_speex.so`, `vaudio_miles.so`, `libmiles.so`, `chromehtml.so`/`libcef.so`, `shaderapivk.so`/`libdxvk_d3d9.so`, and dedicated-server `*_srv.so` binaries.
 
+---
+
+## 30. Source-Built Replacement of the 4 Remaining Active Runtime Modules (`datacache.so`, `scenefilecache.so`, `vscript.so`, `vphysics.so`)
+
+### Retail Inventory vs Source-Built Replacements (`replacements/linux/build_runtime4_linux.py`)
+
+All four modules were built from the 2013 source tree with `-m32 -mstackrealign -fPIC -O2 -std=gnu++98 -fvisibility=hidden -fno-delete-null-pointer-checks -D_DLL_EXT=.so -D_GLIBCXX_USE_CXX11_ABI=0`, linking exclusively against our source-built static archives (`/var/tmp/l4d2-linux-libs/*.a`) and source-built `libtier0.so` / `libvstdlib.so`.
+
+| Module | Retail Size / SHA-256 (`depot_554/bin/`) | Exported Interfaces & Consumers | 2013 Source VPC(s) & TUs | Source-Built Size / SHA-256 (`/var/tmp/l4d2-linux-runtime4/`) | `ldd -r` Unresolved |
+|---|---|---|---|---|---|
+| `datacache.so` | `601,559 B` / `958f3676a6ee43b4...` | `IDataCache`, `IMDLCache`, `IStudioDataCache`, `IPrecacheSystem`, `IResourceAccessControl` (loaded by `launcher.so`/`engine.so`) | `datacache/datacache.vpc` (8 TUs) | `671,052 B` / `a44009ef504ce064760133199e35b9496415f339861cf60c9cedb739daeff4ff` | **`0`** |
+| `scenefilecache.so` | `115,654 B` / `355697b7042c1311...` | `ISceneFileCache` (loaded by `engine.so`) | `scenefilecache/scenefilecache.vpc` (1 TU) | `131,916 B` / `d33a31bb1501d1f56e0a3f8d2614c1ec5497475477144c7b608f8c240c5c9f3d` | **`0`** |
+| `vscript.so` | `650,329 B` / `8545df663044241d...` | `IScriptManager` + Squirrel 3 VM (loaded by `engine.so`/`server.so`/`client.so`) | `vscript/vscript.vpc` + `languages/squirrel3/` (28 TUs) | `790,092 B` / `4d69ce077badd8d0f220ecaa503467b2886bda842c075bf8a21bed5822d0a03d` | **`0`** |
+| `vphysics.so` | `2,603,573 B` / `adae6f0667cc0dd3...` | `IPhysics`, `IPhysicsCollision`, `IPhysicsSurfaceProps` (loaded by `engine.so`/`server.so`/`client.so`) | `vphysics/vphysics.vpc` (22) + `ivp_physics.vpc` (87) + `ivp_compactbuilder.vpc` (43) + `havana_constraints.vpc` (15) + `hk_math.vpc` (18) + `hk_base.vpc` (9) = **194 TUs** | `2,379,896 B` / `3614531658d4cb8de2af136de3bd498af16e850af5f1cfc8f47686f74e3a6186` | **`0`** |
+
+### Narrow Source Fixes Required for `vphysics.so` (IVP/Havana)
+
+1. **`-DNDEBUG`** added to IVP compile flags (`ivu_types.hxx:49` requires exactly `DEBUG` or `NDEBUG`).
+2. **`overlay/ivp/ivp_intern/ivp_object.cxx:165,167`:** Replaced C++11 enum scoping `IVP_Movement_Type::IVP_MT_GET_MINDIST` with C++98/C++11-compatible `IVP_MT_GET_MINDIST`.
+3. **`overlay/ivp/ivp_controller/ivp_controller_airboat.cpp`:** Added `#pragma implementation "ivp_controller_airboat.h"` under `#ifdef __GNUC__` to match `#pragma interface` in `ivp_controller_airboat.h:13`, emitting `_ZTV30IVP_Controller_Raycast_Airboat` cleanly.
+
+### Combined 25-Binary Stack Validation (`+map c1m1_hotel`, `depot_552/left4dead2/sound`, `SDL_AUDIODRIVER=dummy`)
+
+All 4 modules were substituted simultaneously (no bisection required) via `replacements/linux/test_stack18_linux.sh` and validated with `replacements/linux/validate_gameplay_linux.py`:
+
+- **Boot & VScript:** `Survivor unpaused the game` reached at **`t=79.0s`**; **`0` VScript errors** (`mapspawn.nut` + `anv_mapfixes.nut` running on source-built `vscript.so` + Squirrel 3).
+- **Audio:** **`0` `Failed to load sound` warnings** (`Sound Device: SDL`, `total_channels: 82`).
+- **X11 gameplay controls & IVP physics:** Mouse-look `yaw 154.99° -> 135.19°` (`79.40%` delta), WASD movement `pos (518.00, 5631.93, 2911.72) -> (416.03, 5690.22, 2910.03)` (`117.45` Hammer units, `83.82%` delta), primary fire (`94.74%` delta).
+- **Live `/proc/13831/maps` audit:** All **25** core engine/game/launcher/support/runtime binaries resolved to `/var/tmp/l4d2-linux-stack18/...` (source-built). The only retail `depot_554/bin/` libraries mapped at runtime were the 3 optional audio/voice codec plugins (`vaudio_miles.so`, `libmiles.so`, `vaudio_speex.so`).
+
+
 
 
 

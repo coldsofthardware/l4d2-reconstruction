@@ -19,6 +19,7 @@ CONS_DIR="${CONS_DIR:-/var/tmp/l4d2-linux-consumers}"
 MOD_DIR="${MOD_DIR:-/var/tmp/l4d2-linux-modules}"
 ENG_DIR="${ENG_DIR:-/var/tmp/l4d2-linux-engine}"
 SUP6_DIR="${SUP6_DIR:-/var/tmp/l4d2-linux-support6}"
+RUNTIME4_DIR="${RUNTIME4_DIR:-/var/tmp/l4d2-linux-runtime4}"
 GAME3_DIR="${GAME3_DIR:-/var/tmp/l4d2-linux-game3}"
 STEAM_DIR="${STEAM_DIR:-/var/tmp/l4d2-linux-steam}"
 SCRATCH="${SCRATCH:-/var/tmp/l4d2-linux-stack18}"
@@ -86,6 +87,13 @@ cp "$SUP6_DIR/vgui2.so"             "$SCRATCH/bin/vgui2.so"
 cp "$SUP6_DIR/vguimatsurface.so"    "$SCRATCH/bin/vguimatsurface.so"
 cp "$SUP6_DIR/soundemittersystem.so" "$SCRATCH/bin/soundemittersystem.so"
 cp "$SUP6_DIR/gameui.so"            "$SCRATCH/bin/gameui.so"
+
+for m in datacache.so scenefilecache.so vscript.so vphysics.so; do
+  if [ -f "$RUNTIME4_DIR/$m" ]; then
+    rm -f "$SCRATCH/bin/$m"
+    cp "$RUNTIME4_DIR/$m" "$SCRATCH/bin/$m"
+  fi
+done
 
 # Substitute the 3 source-built left4dead2/bin/ game modules
 rm -f "$SCRATCH/left4dead2/bin/matchmaking.so" \
