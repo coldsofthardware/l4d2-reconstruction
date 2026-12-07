@@ -165,10 +165,29 @@ struct QueuedCallback
 	int size;
 };
 
+struct RegisteredCallResult
+{
+	CCallbackBase *cb;
+	SteamAPICall_t hAPICall;
+};
+
+struct QueuedCallResult
+{
+	SteamAPICall_t hAPICall;
+	int iCallback;
+	unsigned char data[256];
+	int size;
+};
+
 static RegisteredCallback g_RegCallbacks[512];
 static int g_RegCallbackCount = 0;
 static QueuedCallback g_QueuedCallbacks[256];
 static int g_QueuedCallbackCount = 0;
+static RegisteredCallResult g_RegCallResults[256];
+static int g_RegCallResultCount = 0;
+static QueuedCallResult g_QueuedCallResults[256];
+static int g_QueuedCallResultCount = 0;
+static uint64 g_ApiCallSeq = 1000;
 static CRITICAL_SECTION g_CbLock;
 static LONG g_CbInit = 0;
 
@@ -186,6 +205,15 @@ static void CbEnsureInit()
 		while ( g_CbInit != 2 )
 			Sleep( 0 );
 	}
+}
+
+static SteamAPICall_t AllocApiCallHandle()
+{
+	CbEnsureInit();
+	EnterCriticalSection( &g_CbLock );
+	SteamAPICall_t h = (SteamAPICall_t)( ++g_ApiCallSeq );
+	LeaveCriticalSection( &g_CbLock );
+	return h;
 }
 
 static void RegisterCallbackImpl( CCallbackBase *pCallback, int iCallback )
@@ -245,9 +273,118 @@ static void QueueCallbackImpl( int iCallback, bool bGameServer, const void *pDat
 	LeaveCriticalSection( &g_CbLock );
 }
 
+static void RegisterCallResultImpl( CCallbackBase *pCallback, SteamAPICall_t hAPICall )
+{
+	if ( !pCallback || hAPICall == 0 ) return;
+	CbEnsureInit();
+	EnterCriticalSection( &g_CbLock );
+	for ( int i = 0; i < g_RegCallResultCount; ++i )
+	{
+		if ( g_RegCallResults[i].cb == pCallback && g_RegCallResults[i].hAPICall == hAPICall )
+		{
+			LeaveCriticalSection( &g_CbLock );
+			return;
+		}
+	}
+	if ( g_RegCallResultCount < 256 )
+	{
+		g_RegCallResults[g_RegCallResultCount].cb = pCallback;
+		g_RegCallResults[g_RegCallResultCount].hAPICall = hAPICall;
+		g_RegCallResultCount++;
+	}
+	LeaveCriticalSection( &g_CbLock );
+}
+
+static void UnregisterCallResultImpl( CCallbackBase *pCallback, SteamAPICall_t hAPICall )
+{
+	if ( !pCallback ) return;
+	CbEnsureInit();
+	EnterCriticalSection( &g_CbLock );
+	for ( int i = 0; i < g_RegCallResultCount; )
+	{
+		if ( g_RegCallResults[i].cb == pCallback && ( hAPICall == 0 || g_RegCallResults[i].hAPICall == hAPICall ) )
+		{
+			g_RegCallResults[i] = g_RegCallResults[--g_RegCallResultCount];
+		}
+		else
+		{
+			++i;
+		}
+	}
+	LeaveCriticalSection( &g_CbLock );
+}
+
+static void QueueCallResultImpl( SteamAPICall_t hAPICall, int iCallback, const void *pData, int cbData )
+{
+	if ( hAPICall == 0 || cbData < 0 || cbData > 256 ) return;
+	CbEnsureInit();
+	EnterCriticalSection( &g_CbLock );
+	if ( g_QueuedCallResultCount < 256 )
+	{
+		QueuedCallResult &q = g_QueuedCallResults[g_QueuedCallResultCount++];
+		q.hAPICall = hAPICall;
+		q.iCallback = iCallback;
+		q.size = cbData;
+		if ( cbData > 0 && pData )
+			memcpy( q.data, pData, cbData );
+	}
+	LeaveCriticalSection( &g_CbLock );
+}
+
 static void DispatchCallbacksImpl( bool bGameServer )
 {
 	CbEnsureInit();
+
+	// Dispatch CallResults FIRST (so e.g. LobbyCreated_t registers LobbyEnter_t before broadcast callbacks fire)
+	if ( !bGameServer )
+	{
+		QueuedCallResult localCR[64];
+		int localCRCount = 0;
+		EnterCriticalSection( &g_CbLock );
+		int keepCR = 0;
+		for ( int i = 0; i < g_QueuedCallResultCount; ++i )
+		{
+			bool hasReg = false;
+			for ( int r = 0; r < g_RegCallResultCount; ++r )
+			{
+				if ( g_RegCallResults[r].hAPICall == g_QueuedCallResults[i].hAPICall )
+				{
+					hasReg = true;
+					break;
+				}
+			}
+			if ( hasReg && localCRCount < 64 )
+				localCR[localCRCount++] = g_QueuedCallResults[i];
+			else
+				g_QueuedCallResults[keepCR++] = g_QueuedCallResults[i];
+		}
+		g_QueuedCallResultCount = keepCR;
+		LeaveCriticalSection( &g_CbLock );
+
+		for ( int q = 0; q < localCRCount; ++q )
+		{
+			CCallbackBase *targets[16];
+			int targetCount = 0;
+			EnterCriticalSection( &g_CbLock );
+			for ( int r = 0; r < g_RegCallResultCount; )
+			{
+				if ( g_RegCallResults[r].hAPICall == localCR[q].hAPICall && targetCount < 16 )
+				{
+					targets[targetCount++] = g_RegCallResults[r].cb;
+					g_RegCallResults[r] = g_RegCallResults[--g_RegCallResultCount];
+				}
+				else
+				{
+					++r;
+				}
+			}
+			LeaveCriticalSection( &g_CbLock );
+
+			for ( int t = 0; t < targetCount; ++t )
+				targets[t]->Run( localCR[q].data, false, localCR[q].hAPICall );
+		}
+	}
+
 	QueuedCallback localQueue[64];
 	int localCount = 0;
 
@@ -379,6 +516,7 @@ static void QueueUserStatsReceived()
 }
 
 #include "steam_networking_l4d2.h"
+#include "steam_matchmaking_l4d2.h"
 
 class CSteamClientOffline;
 class CSteamUserOffline;
@@ -568,40 +706,40 @@ public:
 	virtual bool GetFavoriteGame( int iGame, AppId_t *pnAppID, uint32 *pnIP, uint16 *pnConnPort, uint16 *pnQueryPort, uint32 *punFlags, uint32 *pRTime32LastPlayedOnServer ) { SteamTraceMethod( "ISteamMatchmaking", "GetFavoriteGame" ); return false; }
 	virtual int AddFavoriteGame( AppId_t nAppID, uint32 nIP, uint16 nConnPort, uint16 nQueryPort, uint32 unFlags, uint32 rTime32LastPlayedOnServer ) { SteamTraceMethod( "ISteamMatchmaking", "AddFavoriteGame" ); return 0; }
 	virtual bool RemoveFavoriteGame( AppId_t nAppID, uint32 nIP, uint16 nConnPort, uint16 nQueryPort, uint32 unFlags ) { SteamTraceMethod( "ISteamMatchmaking", "RemoveFavoriteGame" ); return false; }
-	virtual SteamAPICall_t RequestLobbyList(  ) { SteamTraceMethod( "ISteamMatchmaking", "RequestLobbyList" ); return 0; }
-	virtual void AddRequestLobbyListStringFilter( const char *pchKeyToMatch, const char *pchValueToMatch, ELobbyComparison eComparisonType ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListStringFilter" );  }
-	virtual void AddRequestLobbyListNumericalFilter( const char *pchKeyToMatch, int nValueToMatch, ELobbyComparison eComparisonType ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListNumericalFilter" );  }
-	virtual void AddRequestLobbyListNearValueFilter( const char *pchKeyToMatch, int nValueToBeCloseTo ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListNearValueFilter" );  }
-	virtual void AddRequestLobbyListFilterSlotsAvailable( int nSlotsAvailable ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListFilterSlotsAvailable" );  }
-	virtual void AddRequestLobbyListDistanceFilter( ELobbyDistanceFilter eLobbyDistanceFilter ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListDistanceFilter" );  }
-	virtual void AddRequestLobbyListResultCountFilter( int cMaxResults ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListResultCountFilter" );  }
-	virtual void AddRequestLobbyListCompatibleMembersFilter( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListCompatibleMembersFilter" );  }
-	virtual CSteamID GetLobbyByIndex( int iLobby ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyByIndex" ); return CSteamID(); }
-	virtual SteamAPICall_t CreateLobby( ELobbyType eLobbyType, int cMaxMembers ) { SteamTraceMethod( "ISteamMatchmaking", "CreateLobby" ); return 0; }
-	virtual SteamAPICall_t JoinLobby( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "JoinLobby" ); return 0; }
-	virtual void LeaveLobby( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "LeaveLobby" );  }
+	virtual SteamAPICall_t RequestLobbyList(  ) { SteamTraceMethod( "ISteamMatchmaking", "RequestLobbyList" ); return L4D2OfflineMM::g_OfflineMM.RequestLobbyList( AllocApiCallHandle() ); }
+	virtual void AddRequestLobbyListStringFilter( const char *pchKeyToMatch, const char *pchValueToMatch, ELobbyComparison eComparisonType ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListStringFilter" ); if ( pchKeyToMatch ) { L4D2OfflineMM::StringFilter f; f.key = pchKeyToMatch; f.val = pchValueToMatch ? pchValueToMatch : ""; f.cmp = eComparisonType; L4D2OfflineMM::g_OfflineMM.m_strFilters.push_back( f ); } }
+	virtual void AddRequestLobbyListNumericalFilter( const char *pchKeyToMatch, int nValueToMatch, ELobbyComparison eComparisonType ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListNumericalFilter" ); if ( pchKeyToMatch ) { L4D2OfflineMM::NumFilter f; f.key = pchKeyToMatch; f.val = nValueToMatch; f.cmp = eComparisonType; L4D2OfflineMM::g_OfflineMM.m_numFilters.push_back( f ); } }
+	virtual void AddRequestLobbyListNearValueFilter( const char *pchKeyToMatch, int nValueToBeCloseTo ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListNearValueFilter" ); }
+	virtual void AddRequestLobbyListFilterSlotsAvailable( int nSlotsAvailable ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListFilterSlotsAvailable" ); L4D2OfflineMM::g_OfflineMM.m_minSlotsFilter = nSlotsAvailable; }
+	virtual void AddRequestLobbyListDistanceFilter( ELobbyDistanceFilter eLobbyDistanceFilter ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListDistanceFilter" ); }
+	virtual void AddRequestLobbyListResultCountFilter( int cMaxResults ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListResultCountFilter" ); if ( cMaxResults > 0 ) L4D2OfflineMM::g_OfflineMM.m_maxResultsFilter = cMaxResults; }
+	virtual void AddRequestLobbyListCompatibleMembersFilter( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "AddRequestLobbyListCompatibleMembersFilter" ); }
+	virtual CSteamID GetLobbyByIndex( int iLobby ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyByIndex" ); if ( iLobby < 0 || iLobby >= (int)L4D2OfflineMM::g_OfflineMM.m_lastSearchResults.size() ) return CSteamID(); return CSteamID( L4D2OfflineMM::g_OfflineMM.m_lastSearchResults[iLobby] ); }
+	virtual SteamAPICall_t CreateLobby( ELobbyType eLobbyType, int cMaxMembers ) { SteamTraceMethod( "ISteamMatchmaking", "CreateLobby" ); return L4D2OfflineMM::g_OfflineMM.CreateLobby( eLobbyType, cMaxMembers, GetLocalSteamID().ConvertToUint64(), AllocApiCallHandle() ); }
+	virtual SteamAPICall_t JoinLobby( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "JoinLobby" ); return L4D2OfflineMM::g_OfflineMM.JoinLobby( steamIDLobby.ConvertToUint64(), GetLocalSteamID().ConvertToUint64(), AllocApiCallHandle() ); }
+	virtual void LeaveLobby( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "LeaveLobby" ); L4D2OfflineMM::g_OfflineMM.LeaveLobby( steamIDLobby.ConvertToUint64(), GetLocalSteamID().ConvertToUint64() ); }
 	virtual bool InviteUserToLobby( CSteamID steamIDLobby, CSteamID steamIDInvitee ) { SteamTraceMethod( "ISteamMatchmaking", "InviteUserToLobby" ); return false; }
-	virtual int GetNumLobbyMembers( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "GetNumLobbyMembers" ); return 0; }
-	virtual CSteamID GetLobbyMemberByIndex( CSteamID steamIDLobby, int iMember ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyMemberByIndex" ); return CSteamID(); }
-	virtual const char * GetLobbyData( CSteamID steamIDLobby, const char *pchKey ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyData" ); return ""; }
-	virtual bool SetLobbyData( CSteamID steamIDLobby, const char *pchKey, const char *pchValue ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyData" ); return false; }
-	virtual int GetLobbyDataCount( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyDataCount" ); return 0; }
-	virtual bool GetLobbyDataByIndex( CSteamID steamIDLobby, int iLobbyData, char *pchKey, int cchKeyBufferSize, char *pchValue, int cchValueBufferSize ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyDataByIndex" ); return false; }
-	virtual bool DeleteLobbyData( CSteamID steamIDLobby, const char *pchKey ) { SteamTraceMethod( "ISteamMatchmaking", "DeleteLobbyData" ); return false; }
-	virtual const char * GetLobbyMemberData( CSteamID steamIDLobby, CSteamID steamIDUser, const char *pchKey ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyMemberData" ); return ""; }
-	virtual void SetLobbyMemberData( CSteamID steamIDLobby, const char *pchKey, const char *pchValue ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyMemberData" );  }
-	virtual bool SendLobbyChatMsg( CSteamID steamIDLobby, const void *pvMsgBody, int cubMsgBody ) { SteamTraceMethod( "ISteamMatchmaking", "SendLobbyChatMsg" ); return false; }
-	virtual int GetLobbyChatEntry( CSteamID steamIDLobby, int iChatID, CSteamID *pSteamIDUser, void *pvData, int cubData, EChatEntryType *peChatEntryType ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyChatEntry" ); return 0; }
-	virtual bool RequestLobbyData( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "RequestLobbyData" ); return false; }
-	virtual void SetLobbyGameServer( CSteamID steamIDLobby, uint32 unGameServerIP, uint16 unGameServerPort, CSteamID steamIDGameServer ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyGameServer" );  }
-	virtual bool GetLobbyGameServer( CSteamID steamIDLobby, uint32 *punGameServerIP, uint16 *punGameServerPort, CSteamID *psteamIDGameServer ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyGameServer" ); return false; }
-	virtual bool SetLobbyMemberLimit( CSteamID steamIDLobby, int cMaxMembers ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyMemberLimit" ); return false; }
-	virtual int GetLobbyMemberLimit( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyMemberLimit" ); return 0; }
-	virtual bool SetLobbyType( CSteamID steamIDLobby, ELobbyType eLobbyType ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyType" ); return false; }
-	virtual bool SetLobbyJoinable( CSteamID steamIDLobby, bool bLobbyJoinable ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyJoinable" ); return false; }
-	virtual CSteamID GetLobbyOwner( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyOwner" ); return GetLocalSteamID(); }
-	virtual bool SetLobbyOwner( CSteamID steamIDLobby, CSteamID steamIDNewOwner ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyOwner" ); return false; }
-	virtual bool SetLinkedLobby( CSteamID steamIDLobby, CSteamID steamIDLobbyDependent ) { SteamTraceMethod( "ISteamMatchmaking", "SetLinkedLobby" ); return false; }
+	virtual int GetNumLobbyMembers( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "GetNumLobbyMembers" ); L4D2OfflineMM::LobbyState st; return L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ? (int)st.members.size() : 0; }
+	virtual CSteamID GetLobbyMemberByIndex( CSteamID steamIDLobby, int iMember ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyMemberByIndex" ); L4D2OfflineMM::LobbyState st; if ( L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) && iMember >= 0 && iMember < (int)st.members.size() ) return CSteamID( st.members[iMember] ); return CSteamID(); }
+	virtual const char * GetLobbyData( CSteamID steamIDLobby, const char *pchKey ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyData" ); L4D2OfflineMM::LobbyState st; if ( pchKey && L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) { const char *v = L4D2OfflineMM::FindLobbyDataVal( st, pchKey ); if ( v ) return L4D2OfflineMM::g_OfflineMM.InternReturn( v ); } return ""; }
+	virtual bool SetLobbyData( CSteamID steamIDLobby, const char *pchKey, const char *pchValue ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyData" ); return L4D2OfflineMM::g_OfflineMM.SetLobbyData( steamIDLobby.ConvertToUint64(), pchKey, pchValue ); }
+	virtual int GetLobbyDataCount( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyDataCount" ); L4D2OfflineMM::LobbyState st; return L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ? (int)st.data.size() : 0; }
+	virtual bool GetLobbyDataByIndex( CSteamID steamIDLobby, int iLobbyData, char *pchKey, int cchKeyBufferSize, char *pchValue, int cchValueBufferSize ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyDataByIndex" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) || iLobbyData < 0 || iLobbyData >= (int)st.data.size() ) return false; if ( pchKey && cchKeyBufferSize > 0 ) { strncpy( pchKey, st.data[iLobbyData].key.c_str(), cchKeyBufferSize - 1 ); pchKey[cchKeyBufferSize - 1] = 0; } if ( pchValue && cchValueBufferSize > 0 ) { strncpy( pchValue, st.data[iLobbyData].val.c_str(), cchValueBufferSize - 1 ); pchValue[cchValueBufferSize - 1] = 0; } return true; }
+	virtual bool DeleteLobbyData( CSteamID steamIDLobby, const char *pchKey ) { SteamTraceMethod( "ISteamMatchmaking", "DeleteLobbyData" ); return L4D2OfflineMM::g_OfflineMM.DeleteLobbyData( steamIDLobby.ConvertToUint64(), pchKey ); }
+	virtual const char * GetLobbyMemberData( CSteamID steamIDLobby, CSteamID steamIDUser, const char *pchKey ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyMemberData" ); L4D2OfflineMM::LobbyState st; if ( pchKey && L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) { uint64 u = steamIDUser.ConvertToUint64(); for ( size_t i = 0; i < st.memberData.size(); ++i ) if ( st.memberData[i].steamID == u && st.memberData[i].key == pchKey ) return L4D2OfflineMM::g_OfflineMM.InternReturn( st.memberData[i].val ); } return ""; }
+	virtual void SetLobbyMemberData( CSteamID steamIDLobby, const char *pchKey, const char *pchValue ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyMemberData" ); L4D2OfflineMM::g_OfflineMM.SetLobbyMemberData( steamIDLobby.ConvertToUint64(), GetLocalSteamID().ConvertToUint64(), pchKey, pchValue ); }
+	virtual bool SendLobbyChatMsg( CSteamID steamIDLobby, const void *pvMsgBody, int cubMsgBody ) { SteamTraceMethod( "ISteamMatchmaking", "SendLobbyChatMsg" ); return L4D2OfflineMM::g_OfflineMM.SendLobbyChatMsg( steamIDLobby.ConvertToUint64(), GetLocalSteamID().ConvertToUint64(), pvMsgBody, cubMsgBody ); }
+	virtual int GetLobbyChatEntry( CSteamID steamIDLobby, int iChatID, CSteamID *pSteamIDUser, void *pvData, int cubData, EChatEntryType *peChatEntryType ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyChatEntry" ); return L4D2OfflineMM::g_OfflineMM.GetLobbyChatEntry( steamIDLobby.ConvertToUint64(), iChatID, pSteamIDUser, pvData, cubData, peChatEntryType ); }
+	virtual bool RequestLobbyData( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "RequestLobbyData" ); return L4D2OfflineMM::g_OfflineMM.RequestLobbyData( steamIDLobby.ConvertToUint64() ); }
+	virtual void SetLobbyGameServer( CSteamID steamIDLobby, uint32 unGameServerIP, uint16 unGameServerPort, CSteamID steamIDGameServer ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyGameServer" ); L4D2OfflineMM::g_OfflineMM.SetLobbyGameServer( steamIDLobby.ConvertToUint64(), unGameServerIP, unGameServerPort, steamIDGameServer.ConvertToUint64() ); }
+	virtual bool GetLobbyGameServer( CSteamID steamIDLobby, uint32 *punGameServerIP, uint16 *punGameServerPort, CSteamID *psteamIDGameServer ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyGameServer" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) || ( st.gsIP == 0 && st.gsPort == 0 ) ) return false; if ( punGameServerIP ) *punGameServerIP = st.gsIP; if ( punGameServerPort ) *punGameServerPort = st.gsPort; if ( psteamIDGameServer ) *psteamIDGameServer = CSteamID( st.gsID ); return true; }
+	virtual bool SetLobbyMemberLimit( CSteamID steamIDLobby, int cMaxMembers ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyMemberLimit" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.maxMembers = cMaxMembers; st.rev++; L4D2OfflineMM::WriteLobbyFile( st ); return true; }
+	virtual int GetLobbyMemberLimit( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyMemberLimit" ); L4D2OfflineMM::LobbyState st; return L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ? st.maxMembers : 0; }
+	virtual bool SetLobbyType( CSteamID steamIDLobby, ELobbyType eLobbyType ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyType" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.lobbyType = (int)eLobbyType; st.rev++; L4D2OfflineMM::WriteLobbyFile( st ); return true; }
+	virtual bool SetLobbyJoinable( CSteamID steamIDLobby, bool bLobbyJoinable ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyJoinable" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.joinable = bLobbyJoinable ? 1 : 0; st.rev++; L4D2OfflineMM::WriteLobbyFile( st ); return true; }
+	virtual CSteamID GetLobbyOwner( CSteamID steamIDLobby ) { SteamTraceMethod( "ISteamMatchmaking", "GetLobbyOwner" ); L4D2OfflineMM::LobbyState st; if ( L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) && st.ownerID != 0 ) return CSteamID( st.ownerID ); return GetLocalSteamID(); }
+	virtual bool SetLobbyOwner( CSteamID steamIDLobby, CSteamID steamIDNewOwner ) { SteamTraceMethod( "ISteamMatchmaking", "SetLobbyOwner" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.ownerID = steamIDNewOwner.ConvertToUint64(); st.rev++; L4D2OfflineMM::WriteLobbyFile( st ); return true; }
+	virtual bool SetLinkedLobby( CSteamID steamIDLobby, CSteamID steamIDLobbyDependent ) { SteamTraceMethod( "ISteamMatchmaking", "SetLinkedLobby" ); L4D2OfflineMM::LobbyState st; if ( !L4D2OfflineMM::g_OfflineMM.LoadLobby( steamIDLobby.ConvertToUint64(), st ) ) return false; st.linkedLobbyID = steamIDLobbyDependent.ConvertToUint64(); st.rev++; L4D2OfflineMM::WriteLobbyFile( st ); return true; }
 };
 class CSteamMatchmakingServersOffline : public ISteamMatchmakingServers
 {
@@ -960,11 +1098,11 @@ void SteamAPI_Shutdown() { SteamTraceExport( "SteamAPI_Shutdown", NULL ); SteamT
 bool SteamAPI_IsSteamRunning() { SteamTraceExport( "SteamAPI_IsSteamRunning", NULL ); return true; }
 bool SteamAPI_RestartAppIfNecessary( uint32 ) { SteamTraceExport( "SteamAPI_RestartAppIfNecessary", NULL ); return false; }
 const char *SteamAPI_GetSteamInstallPath() { SteamTraceExport( "SteamAPI_GetSteamInstallPath", NULL ); return "."; }
-void SteamAPI_RunCallbacks() { SteamTraceExport( "SteamAPI_RunCallbacks", NULL ); DispatchCallbacksImpl( false ); }
+void SteamAPI_RunCallbacks() { SteamTraceExport( "SteamAPI_RunCallbacks", NULL ); L4D2OfflineMM::g_OfflineMM.PollJoinedLobby(); DispatchCallbacksImpl( false ); }
 void SteamAPI_RegisterCallback( CCallbackBase *pCallback, int iCallback ) { char b[32]; _snprintf( b, sizeof(b)-1, "cb=%d", iCallback ); b[31]=0; SteamTraceExport( "SteamAPI_RegisterCallback", b ); RegisterCallbackImpl( pCallback, iCallback ); }
 void SteamAPI_UnregisterCallback( CCallbackBase *pCallback ) { SteamTraceExport( "SteamAPI_UnregisterCallback", NULL ); UnregisterCallbackImpl( pCallback ); }
-void SteamAPI_RegisterCallResult( CCallbackBase *, SteamAPICall_t ) { SteamTraceExport( "SteamAPI_RegisterCallResult", NULL ); }
-void SteamAPI_UnregisterCallResult( CCallbackBase *, SteamAPICall_t ) { SteamTraceExport( "SteamAPI_UnregisterCallResult", NULL ); }
+void SteamAPI_RegisterCallResult( CCallbackBase *pCallback, SteamAPICall_t hAPICall ) { SteamTraceExport( "SteamAPI_RegisterCallResult", NULL ); RegisterCallResultImpl( pCallback, hAPICall ); }
+void SteamAPI_UnregisterCallResult( CCallbackBase *pCallback, SteamAPICall_t hAPICall ) { SteamTraceExport( "SteamAPI_UnregisterCallResult", NULL ); UnregisterCallResultImpl( pCallback, hAPICall ); }
 void SteamAPI_SetBreakpadAppID( uint32 ) { SteamTraceExport( "SteamAPI_SetBreakpadAppID", NULL ); }
 void SteamAPI_SetMiniDumpComment( const char * ) { SteamTraceExport( "SteamAPI_SetMiniDumpComment", NULL ); }
 void SteamAPI_SetTryCatchCallbacks( bool ) { SteamTraceExport( "SteamAPI_SetTryCatchCallbacks", NULL ); }

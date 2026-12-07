@@ -210,6 +210,37 @@ Ported the 5 platform-clean VScript parity overlay files from `linux-togl-replac
     - **Live 32-bit Toolhelp audit in BOTH PIDs:** Host `124` modules (`29` non-OS, **`0` retail `depot_551` hits**); Client `124` modules (`29` non-OS, **`0` retail `depot_551` hits**).
 - **Remaining script parity limits:** Matches the Linux parity boundary (`28/30` global helpers; mutation/community scripts invoking the 2 unimplemented helpers or untested campaign finale scripts remain outside this scope).
 
+---
+
+## 10. Validated: Narrow Cross-Platform Offline `ISteamMatchmaking009` Lobby Backend
+
+Implemented a narrow, cross-platform local-filesystem lobby backend in our replacement Steam layer (`replacements/steam/steam_matchmaking_l4d2.h`, wired into `replacements/steam/steam_api_l4d2.cpp`), preserving strict fail-closed behavior for all internet/WAN matchmaking and server-browser APIs:
+
+- **Source/runtime inventory (`matchmaking/` + `L4D2_STEAM_TRACE`):**
+  - `matchmaking.dll` (`matchmaking/sys_session.h/.cpp`, `match_searcher.cpp`, `player.cpp`, `mm_netmsgcontroller.cpp`, `mm_framework.cpp`) requests `SteamMatchMaking009` and `SteamMatchMakingServers002`.
+  - Exact L4D2 host/client lifecycle observed in source:
+    - Host (`CSysSessionHost`): `CreateLobby()` -> `CCallResult<LobbyCreated_t>` (which registers `STEAM_CALLBACK_MANUAL` for `LobbyEnter_t` *inside* `OnLobbyCreated`) -> `LobbyEnter_t` -> `SetLobbyData`/`SetLobbyMemberLimit`/`SetLobbyType`/`SetLobbyJoinable`/`SetLinkedLobby` -> binary `SendLobbyChatMsg`/`GetLobbyChatEntry` -> `SetLobbyGameServer` -> `LeaveLobby`.
+    - Searcher (`CMatchSearcher`): `AddRequestLobbyList*Filter` -> `RequestLobbyList()` -> `CCallResult<LobbyMatchList_t>` -> `GetLobbyByIndex` -> `GetLobbyData`/`GetNumLobbyMembers`/`GetLobbyMemberLimit`.
+    - Client (`CSysSessionClient`): `JoinLobby()` -> `LobbyEnter_t` -> `LobbyChatUpdate_t` / `LobbyDataUpdate_t` / `LobbyChatMsg_t` / `LobbyGameCreated_t` -> `LeaveLobby`.
+  - **Comparison with Portal 2 replacement:** L4D2 uses `ISteamMatchmaking009` + `matchmaking.dll`'s `CSysSessionHost`/`CSysSessionClient` which relies heavily on binary `SendLobbyChatMsg` / `GetLobbyChatEntry` packets and `CCallResult` -> `LobbyEnter_t` ordering (dispatching `CCallResult` entries before broadcast `CCallback` entries in `SteamAPI_RunCallbacks()`).
+- **Implemented cross-platform backend (`replacements/steam/steam_matchmaking_l4d2.h` + `steam_api_l4d2.cpp`):**
+  - Added real `SteamAPI_RegisterCallResult` / `SteamAPI_UnregisterCallResult` / `QueueCallResultImpl` dispatch in `steam_api_l4d2.cpp` (dispatched ahead of broadcast callbacks in `SteamAPI_RunCallbacks()`).
+  - Shared local lobby registry (`L4D2_STEAM_LOBBIES_DIR`, defaulting to `%LOCALAPPDATA%\l4d2_steam_lobbies` on Windows or `/tmp/l4d2_steam_lobbies` on Linux): atomic `lobby_<hex64>.ini` state files + append-only binary `lobby_<hex64>.chat` files (supporting embedded NUL bytes up to 4096 B).
+  - Implemented `ISteamMatchmaking009` methods: `CreateLobby`, `JoinLobby`, `LeaveLobby`, `RequestLobbyList`, `AddRequestLobbyListStringFilter`, `AddRequestLobbyListNumericalFilter`, `AddRequestLobbyListFilterSlotsAvailable`, `AddRequestLobbyListResultCountFilter`, `GetLobbyByIndex`, `GetNumLobbyMembers`, `GetLobbyMemberByIndex`, `GetLobbyData`, `SetLobbyData`, `GetLobbyDataCount`, `GetLobbyDataByIndex`, `DeleteLobbyData`, `GetLobbyMemberData`, `SetLobbyMemberData`, `SendLobbyChatMsg`, `GetLobbyChatEntry`, `RequestLobbyData`, `SetLobbyGameServer`, `GetLobbyGameServer`, `SetLobbyMemberLimit`, `GetLobbyMemberLimit`, `SetLobbyType`, `SetLobbyJoinable`, `GetLobbyOwner`, `SetLobbyOwner`, `SetLinkedLobby`.
+  - Cross-process polling in `SteamAPI_RunCallbacks()` (`PollJoinedLobby()`) detects member join/leave (`LobbyChatUpdate_t`), metadata rev updates (`LobbyDataUpdate_t`), binary chat appends (`LobbyChatMsg_t`), and game-server binding (`LobbyGameCreated_t`), and cleans up lobby files when the last member leaves.
+- **Rebuilt Win32 artifact (scratch only; canonical `runtime\` untouched):**
+  - `steam_api.dll`: **`231,936 B`**, `sha256: bd4bca0c00d8cd46ad6e02d40380a774e114dee30dbb38be845805bbf1f21e1f` (MSVC 2010, zero warnings/errors).
+- **Validation results:**
+  - **Two-process Win32 interface/callback harness (`replacements/steam/validate_matchmaking_win32.py`):**
+    - Host (`76561198000000001`) created lobby `109212293622315441` (`IsLobby=1`), fired `CCallResult<LobbyCreated_t>` -> `LobbyEnter_t` in exact `CSysSessionHost` order, published `Game:mode=coop` / `Game:campaign=L4D2C1` / `System:network=LIVE`.
+    - Client (`76561198000000002`) discovered lobby via filtered `RequestLobbyList()` (`LobbyMatchList_t` count=1), read metadata, joined (`GetNumLobbyMembers=2`, Host received `LobbyChatUpdate_t(Entered)`), exchanged binary chat messages with embedded NUL/`0xFF` bytes in both directions, received `LobbyGameCreated_t(0xAC1DC001:27015)` + `GetLobbyGameServer` match, and left cleanly (Host received `LobbyChatUpdate_t(Left)` and `0` lobby files remained on disk).
+    - Verified `ISteamMatchmakingServers::RequestInternetServerList()` fails closed (`NULL`).
+  - **Two-instance Windows LAN direct-connect regression (`validate_lan_mp_windows.py` with rebuilt `steam_api.dll`):**
+    - Host & Client both active (`WinHost STEAM_1:1:19867136`, `WinClient STEAM_1:0:19867137`), bot takeover replicated (`Coach` taken over), `WinClient` `W`-hold displacement **`422.04` Hammer units**, **`8` `weapon_fire` events** logged on Host, **`0` Host VScript errors**, **`0` Client VScript errors**, `0` failed sound loads, and **`0` retail `depot_551` hits** in both PIDs (`124` loaded modules each).
+- **Remaining fail-closed surfaces & layer boundary:**
+  - Fail-closed: `ISteamMatchmakingServers002` WAN/internet server browser queries (`RequestInternetServerList`, etc.), `InviteUserToLobby`, Steam favorites/history (`GetFavoriteGame*`/`AddFavoriteGame`), `ISteamUserStats` leaderboards/achievements, cloud/HTTP/workshop.
+  - Layer boundary: two-process offline lobby creation/enumeration/join/chat/game-server binding is proven at the `ISteamMatchmaking009` DLL ABI/callback boundary, and full two-instance gameplay is proven via LAN direct-connect; end-to-end automated VGUI menu driving through L4D2's "Play Online -> Create Campaign Lobby -> Start Game" UI panels remains unautomated.
+
 
 
 
