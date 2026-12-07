@@ -260,6 +260,41 @@ Extended validation from the ABI harness to **two live zero-retail `left4dead2.e
   5. **Regression & zero-retail runtime:** **`0` Host / `0` Client VScript errors**, **`0` `Failed to load sound`**, live 32-bit Toolhelp audit: **Host `125` modules (`30` non-OS, `0` retail `depot_551` hits)**, **Client `125` modules (`30` non-OS, `0` retail `depot_551` hits)**.
 - **Linux assessment:** The exact same two fixes (`StrCaseCmp` + `PersonaFilePath`) are 100% platform-clean and ready to cherry-pick onto `linux-togl-replacement` (`libsteam_api.so`); running the identical VGUI UI flow on Linux is feasible via `xvfb-run` + `xdotool` mouse clicks against two Linux instances, and the underlying `ISteamMatchmaking009` ABI/callback layer is already verified cross-platform.
 
+---
+
+## 12. Validated: 15-Map Official Campaign Runtime Matrix & Shared VScript Parity (`validate_campaign_matrix_windows.py`)
+
+Ported the exact 4 byte-for-byte shared overlay files from `linux-togl-replacement` (`997de33`) with **zero platform divergence**:
+- `overlay/game/server/baseentity.h` & `overlay/game/server/baseentity.cpp` (`CBaseEntity::ScriptGetModelName()` bound as `"GetModelName"`)
+- `overlay/game/server/entityoutputs_l4d2.h` (`CScriptEntityOutputs` / `EntityOutputs` singleton)
+- `overlay/game/server/vscript_global_parity_l4d2.h` (`EntityOutputs` registration)
+
+- **Rebuilt Win32 `server.dll` (MSVC 2010 `Release|Win32`, zero errors; installed to scratch only, canonical `runtime\` untouched, not committed):**
+  - Size: **`8,926,720 B`**, `sha256: 61ae83a4d24f5600e5e60bf969bcc983cb460ce15d6d404ae83a54ab0a9c681d`.
+- **15-map zero-retail Windows campaign matrix (`replacements/windows/validate_campaign_matrix_windows.py`, `%TEMP%\l4d2-win-scratch-rt`, live 32-bit Toolhelp audit per map):**
+
+| Campaign | Map | Role | Boot | Load (s) | VScript Err | Sound Err | NextBot | Toolhelp Audit |
+|---|---|---|---|---:|---:|---:|---|---|
+| Dead Center | `c1m1_hotel` | start | PASS | 17.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+| Dead Center | `c1m4_atrium` | finale | PASS | 15.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+| Dark Carnival | `c2m1_highway` | start | PASS | 14.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+| Dark Carnival | `c2m5_concert` | finale | PASS | 11.0 | 0 | 0 | Active | 124 mods (29 game, 0 retail) |
+| Swamp Fever | `c3m1_plankcountry` | start | PASS | 18.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+| Swamp Fever | `c3m4_plantation` | finale | PASS | 17.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+| Hard Rain | `c4m1_milltown_a` | start | PASS | 14.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+| Hard Rain | `c4m5_milltown_escape` | finale | PASS | 13.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+| The Parish | `c5m1_waterfront` | start | PASS | 17.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+| The Parish | `c5m5_bridge` | finale | PASS | 17.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+| The Passing | `c6m1_riverbank` | start | PASS | 18.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+| The Passing | `c6m3_port` | finale | PASS | 17.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+| No Mercy | `c8m1_apartment` | start | PASS | 18.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+| The Last Stand | `c14m1_junkyard` | start | PASS | 12.0 | 0 | 0 | Active | 124 mods (29 game, 0 retail) |
+| The Last Stand | `c14m2_lighthouse` | finale | PASS | 18.0 | 0 | 0 | Active | 125 mods (29 game, 0 retail) |
+
+- **Post-rebuild two-instance Windows LAN direct-connect regression (`replacements/windows/validate_lan_mp_windows.py`):**
+  - Passed cleanly (`WinHost STEAM_1:1:19867136` + `WinClient STEAM_1:0:19867137` active on both sides, `Coach` + `Ellis` bots, Client `W`-hold displacement **`67.06` Hammer units**, **`10`** `weapon_fire` events logged on Host, **`0` Host / `0` Client VScript errors**, **`0` Host / `0` Client `Failed to load sound`**, live Toolhelp audit: **Host `124` mods (`29` non-OS, `0` retail)**, **Client `124` mods (`29` non-OS, `0` retail)**).
+- **Remaining gaps:** Matches Linux — mid-map crescendo/finale event progressions, remaining 42 intermediate/DLC maps, deferred VScript methods not triggered on spawn (`QueueSpeak`, `RushVictim`), and headless VM audio output/capture remain outside this boot matrix.
+
 
 
 

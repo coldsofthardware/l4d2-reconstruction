@@ -11,6 +11,7 @@
 #include "director_challenge.h"
 #include "triggers.h"
 #include "netpropmanager_l4d2.h"
+#include "entityoutputs_l4d2.h"
 
 static void Script_ClientPrint( HSCRIPT hPlayer, int iDest, const char *pszMessage )
 {
@@ -252,6 +253,7 @@ static void RegisterL4D2GlobalVScriptParity()
 	ScriptRegisterFunctionNamed( g_pScriptVM, Script_SetScavengeItemsRemaining, "SetScavengeItemsRemaining", "Set the number of Scavenge items remaining." );
 	ScriptRegisterFunctionNamed( g_pScriptVM, Script_HasConfigurableDifficultySetting, "HasConfigurableDifficultySetting", "Returns true if the mode has more than a single difficulty." );
 	g_pScriptVM->RegisterInstance( &g_NetPropManager, "NetProps" );
+	g_pScriptVM->RegisterInstance( &g_ScriptEntityOutputs, "EntityOutputs" );
 }
 
 #endif // VSCRIPT_GLOBAL_PARITY_L4D2_H
