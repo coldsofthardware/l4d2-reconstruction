@@ -1,0 +1,93 @@
+# Windows Proprietary-Runtime Inventory (`windows` @ `d1f69a7`)
+
+This document records the live 32-bit (WOW64) loaded-module inventory of the validated Windows Left 4 Dead 2 reconstruction runtime (`runtime\left4dead2.exe`) during a live `+map c1m1_hotel` boot, cross-referenced against `steamcmd\steamapps\content\app_550\depot_551`, PE import tables, and 2013 source tree availability.
+
+## 1. Live Capture Method & Summary
+
+- **Command:** `runtime\left4dead2.exe -windowed -w 1280 -h 720 -novid -condebug +mat_queue_mode 0 +map c1m1_hotel` (via `tools/inventory_windows_runtime.py`, zero modifications to `runtime\`).
+- **Capture trigger:** `Redownloading all lightmaps` at `t=41.2s` in `runtime\left4dead2\console.log`.
+- **Enumeration API:** Win32 `CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid)`.
+- **Totals:**
+  - **148** unique loaded modules: **109** Windows OS DLLs (`C:\Windows\*`), **1** Windows Defender AMSI DLL (`C:\Program Files (x86)\Windows Defender\MpOav.dll`), and **38** game/runtime modules.
+  - **0** external Steam client DLLs loaded (`steamclient.dll`, `tier0_s.dll`, `vstdlib_s.dll`, `gameoverlayrenderer.dll` are absent).
+  - **0** Bink DLLs loaded (`bin\binkw32.dll` is present on disk only; `bin\valve_avi.dll` is our Bink-free stub).
+  - **26 / 38** loaded runtime modules are already **source-built (24)** or **our replacement implementations (2)**.
+  - **12 / 38** loaded runtime modules match retail `depot_551` byte-for-byte — collapsing into **3 clusters**: Miles Audio (`8`), `unicode.dll` (`1`), and CEF/ChromeHTML (`3`).
+  - **31** additional binaries exist on disk in `runtime\` (`26` `depot_551`, `5` local `srcds`/`dedicated`/`gc`/`matchmaking_ds`/`bsppack`) and were **not** loaded during client `+map c1m1_hotel`.
+
+---
+
+## 2. Classification of All 38 Loaded Non-OS Runtime Modules
+
+### A. Source-Built Reconstruction (24 loaded)
+
+| Relative Path | Size (B) | SHA-256 (prefix) | Non-OS Direct PE Imports |
+|---|---:|---|---|
+| `left4dead2.exe` | 83,968 | `2e460ecff5ab` | *(loads `bin\launcher.dll` dynamically)* |
+| `bin\launcher.dll` | 168,448 | `d86c2719c394` | `steam_api.dll`, `tier0.dll`, `vstdlib.dll` |
+| `bin\tier0.dll` | 267,776 | `9f6f48285a7b` | *(none)* |
+| `bin\vstdlib.dll` | 187,392 | `7930a508a899` | `tier0.dll` |
+| `bin\filesystem_stdio.dll` | 353,280 | `7b7a5238dc1f` | `tier0.dll`, `vstdlib.dll` |
+| `bin\engine.dll` | 4,747,776 | `7f65f1a73c18` | `steam_api.dll`, `tier0.dll`, `vstdlib.dll` |
+| `bin\inputsystem.dll` | 104,960 | `ca480de03259` | `tier0.dll` |
+| `bin\materialsystem.dll` | 1,071,616 | `35d05a9a65d6` | `tier0.dll`, `vstdlib.dll` |
+| `bin\shaderapidx9.dll` | 1,543,168 | `adc8140a35b3` | `tier0.dll`, `vstdlib.dll` |
+| `bin\stdshader_dbg.dll` | 149,504 | `e48679d28749` | `tier0.dll` |
+| `bin\stdshader_dx9.dll` | 636,416 | `0bbca43f51cf` | `tier0.dll` |
+| `bin\studiorender.dll` | 607,232 | `878cf6b4104f` | `tier0.dll`, `vstdlib.dll` |
+| `bin\datacache.dll` | 265,216 | `e25a093f897e` | `tier0.dll` |
+| `bin\scenefilecache.dll` | 73,728 | `1ef1ad59ef6c` | `tier0.dll` |
+| `bin\soundemittersystem.dll` | 145,408 | `5a6002471d8c` | `tier0.dll`, `vstdlib.dll` |
+| `bin\vgui2.dll` | 370,176 | `6fe9838ac16c` | `tier0.dll`, `vstdlib.dll` |
+| `bin\vguimatsurface.dll` | 1,285,632 | `35bbebcdb442` | `tier0.dll`, `vstdlib.dll` |
+| `bin\vphysics.dll` | 947,200 | `95bff4600ab5` | `tier0.dll` |
+| `bin\vscript.dll` | 465,408 | `70dcf2ddcebf` | `tier0.dll`, `vstdlib.dll` |
+| `bin\gameui.dll` | 2,193,408 | `599ad6932de3` | `steam_api.dll`, `tier0.dll`, `vstdlib.dll` |
+| `bin\vaudio_speex.dll` | 163,840 | `0dfc556f80e5` | `tier0.dll` |
+| `left4dead2\bin\client.dll` | 8,079,360 | `3664974f6320` | `steam_api.dll`, `tier0.dll`, `vstdlib.dll` |
+| `left4dead2\bin\server.dll` | 8,880,640 | `aace89596b91` | `steam_api.dll`, `tier0.dll`, `vstdlib.dll` |
+| `left4dead2\bin\matchmaking.dll` | 450,560 | `51c008cda7e7` | `steam_api.dll`, `tier0.dll`, `vstdlib.dll` |
+
+### B. Our Replacement Implementations (2 loaded)
+
+| Relative Path | Size (B) | SHA-256 (prefix) | Role |
+|---|---:|---|---|
+| `bin\steam_api.dll` | 182,272 | `26c799c3f40e` | Offline Steamworks + `ISteamNetworking005` UDP transport (`replacements/steam/`) |
+| `bin\valve_avi.dll` | 62,976 | `353611630ba6` | Bink-free `IBik` stub (`overlay/avi/bink.cpp`) — prevents `binkw32.dll` load |
+
+### C. Remaining Retail `depot_551` & Third-Party Modules Loaded at Runtime (12 loaded)
+
+| Relative Path | Size (B) | SHA-256 (prefix) | Classification | Company / Description | Non-OS Direct PE Imports | Loaded By |
+|---|---:|---|---|---|---|---|
+| `bin\unicode.dll` | 84,784 | `2e5667d28f26` | Retail Valve proprietary | *(none)* | `tier0.dll` | `engine/sys_mainwind.cpp:2276` (**HARD**) |
+| `bin\vaudio_miles.dll` | 90,416 | `d3d7a7f08a95` | Retail Valve proprietary | *(none)* | `mss32.dll`, `tier0.dll` | `engine.dll` (`VAudio002`, **OPTIONAL**) |
+| `bin\mss32.dll` | 434,688 | `3c4cd1fbea91` | Third-party proprietary (RAD) | RAD Game Tools, Inc. / Miles Sound System | *(none)* | Direct import of `vaudio_miles.dll` |
+| `bin\mssmp3.asi` | 71,680 | `07771bd9bbe3` | Third-party proprietary (RAD) | *(Miles MP3 ASI plugin)* | *(none)* | Dynamically loaded by `mss32.dll` |
+| `bin\mssdolby.flt` | 7,680 | `1bbd70e776ac` | Third-party proprietary (RAD) | RAD Game Tools, Inc. / Miles Sound System | *(none)* | Dynamically loaded by `mss32.dll` |
+| `bin\mssds3d.flt` | 12,800 | `a52b19cb7ce9` | Third-party proprietary (RAD) | *(Miles DS3D filter)* | `mss32.dll` | Dynamically loaded by `mss32.dll` |
+| `bin\mssdsp.flt` | 55,296 | `b86cc2d4ff48` | Third-party proprietary (RAD) | RAD Game Tools, Inc. / Miles Sound System | *(none)* | Dynamically loaded by `mss32.dll` |
+| `bin\msseax.flt` | 55,808 | `e2f0c80d7393` | Third-party proprietary (RAD) | *(Miles EAX filter)* | `mss32.dll` | Dynamically loaded by `mss32.dll` |
+| `bin\msssrs.flt` | 12,800 | `4e36208d3941` | Third-party proprietary (RAD) | RAD Game Tools, Inc. / Miles Sound System | *(none)* | Dynamically loaded by `mss32.dll` |
+| `bin\chromehtml.dll` | 986,928 | `83e433600a25` | Retail Valve proprietary | *(none)* | `libcef.dll`, `tier0.dll` | `vgui2/src/surface.cpp:1582` (**OPTIONAL**) |
+| `bin\libcef.dll` | 20,341,672 | `5826934a10d6` | Third-party FOSS binary (`depot_551`) | Chromium Embedded Framework (CEF) | `WINHTTP.dll`, `urlmon.dll`, `dhcpcsvc.DLL` | Direct import of `chromehtml.dll` |
+| `bin\icudt.dll` | 9,955,112 | `a20010e097e5` | Third-party FOSS binary (`depot_551`) | The ICU Project / ICU Data DLL | *(none)* | Loaded by `libcef.dll` |
+
+### D. Disk-Only Binaries Not Loaded During Client `+map c1m1_hotel` (31 total)
+
+- **Local source-built (5, dedicated/tools):** `srcds.exe`, `bin\dedicated.dll`, `left4dead2\bin\matchmaking_ds.dll`, `left4dead2\bin\gc.dll`, `bin\bsppack.dll`.
+- **Retail `depot_551` unused by default DX9 client (26):** `bin\binkw32.dll` (226,816 B — bypassed by our `valve_avi.dll` stub), `bin\dxvk_d3d9.dll`, `bin\shaderapivk.dll`, `bin\shaderapidx10.dll`, `bin\shaderapiempty.dll`, `bin\soundsystem.dll`, `bin\adminserver.dll`, `bin\bugreporter.dll`, `bin\bugreporter_public.dll`, `bin\filesystemopendialog.dll`, `bin\icudt42.dll`, `bin\libmysql.dll`, `bin\mdllib.dll`, `bin\msvcr71.dll`, `bin\parsifal.dll`, `bin\rdmwin32.dll`, `bin\serverplugin_empty.dll`, `bin\texturecompile_dll.dll`, `bin\unicows.dll`, `bin\unitlib.dll`, `bin\vtex_dll.dll`, `bin\addoninstaller.exe`, `platform\friends\trackernet.dll`, `platform\friends\trackerui.dll`, `bin\linux32\binkawin.asi`, `bin\linux32\mssmp3.asi`.
+
+---
+
+## 3. Prioritized Replacement Matrix
+
+| Priority | Target Cluster / Module(s) | Runtime Evidence | Hard / Optional | Source Availability | Replacement Strategy | Risk / Effort | Validation Method |
+|---:|---|---|---|---|---|---|---|
+| **1** | `bin\unicode.dll` (`VENGINEUNICODE001`) | Loaded every boot by `engine/sys_mainwind.cpp:2276` | **Hard** (`Error()` if absent) | Interface header `public/unicode/unicode.h` present; `.cpp` absent | Clean-room Win32 C++ `IUnicodeWindows` delegating directly to native Windows NT `W` APIs (`DefWindowProcW`, `GetMessageW`, etc.) | **Low** (~150 LOC, zero external deps) | Boot menu + `+map c1m1_hotel`, verify Win32 window/input/console + `CreateToolhelp32Snapshot` |
+| **2** | `bin\vaudio_miles.dll` + 7 RAD Miles binaries (`mss32.dll`, `mssmp3.asi`, `mss*.flt`) | All 8 loaded solely via `engine.dll` -> `vaudio_miles.dll` -> `mss32.dll` | **Optional** (`VAudio002` MP3 + Bink handle) | Interface header `public/vaudio/ivaudio.h` present; our Linux `vaudio_miles_mpg123.cpp` already validated | Build Win32 `vaudio_miles.dll` (`VAudio002`) using FOSS `minimp3`/`dr_mp3` or `libmpg123`, returning `NULL` for `CreateMilesAudioEngine()`; remove `mss32.dll` + `mss*.flt`/`mssmp3.asi` | **Low** (port of validated Linux replacement) | Direct `VAudio002` MP3 decode harness + `+map c1m1_hotel` audio regression + `0` Miles DLLs in snapshot |
+| **3** | `bin\chromehtml.dll` + `bin\libcef.dll` + `bin\icudt.dll` (31.28 MB) | Loaded by `vgui2/src/surface.cpp:1582` | **Optional** (`Warning()` only if absent) | Wrapper source in `vgui2/chromehtml/`; interface in `public/html/ichromehtmlwrapper.h` | Omit from runtime (or provide minimal typed fail-closed `IHTMLChromeController` stub if any UI panel assumes non-null) | **Low** (verify menu/MOTD/console paths) | Boot menu + `+map c1m1_hotel` + two-instance LAN check + `0` CEF/ICU DLLs in snapshot |
+| **4** | Disk-only `depot_551` cleanup (`binkw32.dll`, `dxvk_d3d9.dll`, `shaderapivk.dll`, etc.) | **Not loaded** in live capture | Unused in DX9 client | N/A | Omit from `tools/assemble_runtime.ps1` staging list once active runtime reaches `0` retail DLLs | **Trivial** | Re-run `tools/inventory_windows_runtime.py` + `srcds.exe` smoke check |
+
+## 4. Recommended Next Implementation Target
+
+Start with **Priority 1 (`bin\unicode.dll`) + Priority 2 (`bin\vaudio_miles.dll`)**: together they are ~300 lines of clean Win32 C++ with zero proprietary dependencies and immediately eliminate **9 of the 12** remaining loaded retail `depot_551` binaries (the only remaining hard proprietary dependency plus the entire 8-binary RAD Miles stack). Completing Priority 3 (omitting or stubbing optional `chromehtml.dll`/`libcef.dll`/`icudt.dll`) then brings Windows to **0 loaded retail `depot_551` binaries**, matching the Linux milestone.
