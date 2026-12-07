@@ -188,6 +188,29 @@ Validated via `replacements/windows/validate_lan_mp_windows.py` using two zero-r
   - Client VScript errors: **`0`**. Host VScript errors: **`1`** — pre-existing `windows` baseline `server.dll` error (`the index 'GetMapName' does not exist` in `mapspawn.nuc line [33]`, since `server.dll` was not rebuilt in this milestone; `0` new errors).
   - Headless Windows VM has no audio output/capture endpoint (`DirectSoundCapture` unavailable); audible playback, Windows voice transport, and WAN/lobby matchmaking remain outside this milestone.
 
+---
+
+## 9. Validated: Windows `server.dll` VScript Parity (Zero VScript Errors Across Single-Player & LAN Multiplayer)
+
+Ported the 5 platform-clean VScript parity overlay files from `linux-togl-replacement` (`dfc612c`, `c39850b`) directly into `overlay/game/server/` and rebuilt Win32 `server.dll` with MSVC 2010 (`server_left4dead2.vcxproj`, `Configuration=Release`, `Platform=Win32`, zero errors):
+
+- **Ported shared overlay files (MSVC 2010 C++98 compatible, zero platform divergence):**
+  - `overlay/game/server/terror/director.h` & `overlay/game/server/terror/director.cpp` (31 `CDirector` VScript bindings)
+  - `overlay/game/server/vscript_server.cpp` (`HasPlayerControlledZombies` + global/NetProps registration)
+  - `overlay/game/server/vscript_global_parity_l4d2.h` (28/30 global VScript helpers incl. `GetMapName`)
+  - `overlay/game/server/netpropmanager_l4d2.h` (`NetProps` singleton manager)
+- **Rebuilt Win32 artifact (scratch only; canonical `runtime\` untouched):**
+  - `server.dll`: **`8,920,576 B`**, `sha256: 19783ffc525a947357c5d8dc0eaa097028eae571b18b9a86d784530e365aa463`.
+- **Layered validation results:**
+  - **Single-player `+map c1m1_hotel`:** `ready=True` (`t=21.2s`), **`0` VScript errors**, `0` `Failed to load sound`.
+  - **Single-player `+map c2m1_highway`:** `ready=True` (`t=23.1s`), **`0` VScript errors**, `0` `Failed to load sound`.
+  - **Two-instance Windows LAN multiplayer (`validate_lan_mp_windows.py`, `+map c1m1_hotel`):**
+    - **Host VScript errors dropped `1 -> 0`**, **Client VScript errors: `0`**, `Failed to load sound: 0` on both.
+    - Connection, offline Steam auth, bot takeover replicated on both Host & Client `status` (`WinHost STEAM_1:1:19867136` + `WinClient STEAM_1:0:19867137`, `Rochelle` + `Coach` bots), `WinClient` `W`-hold displacement **`430.52` Hammer units** (`(494.24, 5783.43) -> (417.03, 6206.97)`), **`9` `weapon_fire` events** logged on Host, `0` kicks/drops.
+    - **Live 32-bit Toolhelp audit in BOTH PIDs:** Host `124` modules (`29` non-OS, **`0` retail `depot_551` hits**); Client `124` modules (`29` non-OS, **`0` retail `depot_551` hits**).
+- **Remaining script parity limits:** Matches the Linux parity boundary (`28/30` global helpers; mutation/community scripts invoking the 2 unimplemented helpers or untested campaign finale scripts remain outside this scope).
+
+
 
 
 
